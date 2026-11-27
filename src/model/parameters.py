@@ -1,8 +1,9 @@
 # src/model/params.py
 
 from pyomo.environ import Param, NonNegativeReals, Reals, PositiveIntegers, value
+from src.model.investment import define_invest_params
 
-def define_params(model, data, tech_df):
+def define_params(model, data, tech_df, cfg=None):
     """
     Attach all Model Param objects:
      - capacity, Profile, demand, price_buy, price_sale, InterconnectorCapacity
@@ -76,5 +77,8 @@ def define_params(model, data, tech_df):
     model.DemandTarget = Param(model.DemandFuel, initialize=demand_target, within=NonNegativeReals)
 
     model.WeekOfT = Param(model.T, initialize=data['WeekOfT'], within=model.Weeks)
+
+    # Investment layer (empty G_inv outside investment mode)
+    define_invest_params(model, data, tech_df, cfg)
 
     print(f"Weekly Methanol Demand Target: {value(model.DemandTarget['Target1', 'DK1.Methanol']):.2f} tons\n")

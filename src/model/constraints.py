@@ -1,17 +1,22 @@
 # src/constraints.py
 
 from pyomo.environ import Constraint
+from src.model.investment import (
+    has_capacity, is_invest, cap_out, fueluse_cap, on_cap,
+    storage_uses_binary, uc_active,
+    add_invest_constraints, add_rfnbo_constraints,
+)
 
 # 1) Flows imported to technologies
 def fuelmix_rule(m, g, e, t):
-    if m.capacity[g] <= 0:
+    if not has_capacity(m, g):
         print(f'Technology {g} does not have a capacity value.')
         return Constraint.Skip
     return m.in_frac[g,e] * m.Fuelusetotal[g,t] == m.Fueluse[g,e,t]
 
 # 2) Production for each non-storage technology
 def production_rule(m, g, e, t):
-    if m.capacity[g] <= 0:
+    if not has_capacity(m, g):
         print(f'Technology {g} does not have a capacity value.')
         return Constraint.Skip
     if g in m.G_s:
@@ -32,6 +37,8 @@ def storage_balance_rule(m, g, t):
 def charging_max(m, g, t):
     if g not in m.G_s:
         return Constraint.Skip
+    if not storage_uses_binary(m, g):
+        return m.Fuelusetotal[g,t] <= fueluse_cap(m, g)
     return m.Fuelusetotal[g,t] <= m.capacity[g] * m.Charge[g,t]
 
 def discharging_max(m, g, t):
@@ -41,6 +48,8 @@ def discharging_max(m, g, t):
         m.Generation[g,e,t] * m.out_frac[g,e]
         for (gg,e) in m.f_out
         if gg==g)
+    if not storage_uses_binary(m, g):
+        return discharge <= fueluse_cap(m, g)
     return discharge <= m.capacity[g] * (1-m.Charge[g,t])
 
 # def charging_min(m, g, t):
@@ -59,6 +68,8 @@ def discharging_max(m, g, t):
 #     return discharge <= m.Minimum[g] * (1-m.Charge[g,t])
 
 def volume_upper_rule(m, g, t):
+    if is_invest(m, g):
+        return m.Volume[g, t] <= m.soc_max[g] + m.CapNew[g]
     return m.Volume[g, t] <= m.soc_max[g]
 
 
@@ -193,18 +204,23 @@ def max_sale_rule(m, e, t):
 
 def availability_rule(m, g, t):
     # skip storage, skip zero‐cap techs
-    if g in m.G_s or m.capacity[g] <= 0:
+    if g in m.G_s or not has_capacity(m, g):
         return Constraint.Skip
     # total fuel‐use (pre‐efficiency) cannot exceed capacity×profile
-    return m.Fuelusetotal[g, t] <= m.capacity[g] * m.Profile[g, t]
+    return m.Fuelusetotal[g, t] <= fueluse_cap(m, g) * m.Profile[g, t]
 
 # 8) Ramp-up: (Generation[t] – Generation[t-1])/Fe ≤ LHS
 def ramp_up_rule(m, g, t):
     # only where a nonzero RampRate exists, and skip the first hour
-    if g not in m.UC or t == m.T.first():
+    if not uc_active(m, g) or t == m.T.first():
         return Constraint.Skip
-    prev_on = m.Online[g, m.T.prev(t)]
-    lhs = m.RampRate[g]*prev_on + m.Minimum[g]*(1-prev_on)
+    if is_invest(m, g):
+        # sum_in * (ramp * Online[t-1]*cap + min * (1-Online[t-1])*cap)
+        z_prev = on_cap(m, g, m.T.prev(t))
+        lhs = m.sum_in[g] * (m.ramp_frac[g]*z_prev + m.min_frac[g]*(cap_out(m, g) - z_prev))
+    else:
+        prev_on = m.Online[g, m.T.prev(t)]
+        lhs = m.RampRate[g]*prev_on + m.Minimum[g]*(1-prev_on)
     # right‐hand side: sum over export‐energies of (Gen[t]–Gen[t-1])/Fe
     rhs = sum(
         (m.Generation[g,e,t] - m.Generation[g,e,m.T.prev(t)])/m.Fe[g]
@@ -215,9 +231,13 @@ def ramp_up_rule(m, g, t):
 
 # 9) Ramp-down: (Generation[t-1] – Generation[t])/Fe ≤ LHS
 def ramp_down_rule(m, g, t):
-    if g not in m.UC or t == m.T.first():
+    if not uc_active(m, g) or t == m.T.first():
         return Constraint.Skip
-    lhs = m.RampRate[g]*m.Online[g,t] + m.Minimum[g]*(1-m.Online[g,t])
+    if is_invest(m, g):
+        z = on_cap(m, g, t)
+        lhs = m.sum_in[g] * (m.ramp_frac[g]*z + m.min_frac[g]*(cap_out(m, g) - z))
+    else:
+        lhs = m.RampRate[g]*m.Online[g,t] + m.Minimum[g]*(1-m.Online[g,t])
     # RHS: sum over export‐energies of (Gen[t-1]–Gen[t])/Fe
     rhs = sum(
         (m.Generation[g,e,m.T.prev(t)] - m.Generation[g,e,t]) / m.Fe[g]
@@ -228,19 +248,27 @@ def ramp_down_rule(m, g, t):
 
 # 10) Capacity constraint: Capacity*Online ≥ FuelUseTotal  (only for UC)
 def capacity_rule(m, g, t):
-    if g not in m.UC:
+    if not uc_active(m, g):
         return Constraint.Skip
+    if is_invest(m, g):
+        return m.sum_in[g] * on_cap(m, g, t) >= m.Fuelusetotal[g,t]
     return m.capacity[g] * m.Online[g,t] >= m.Fuelusetotal[g,t]
 
 # 11) Minimum-load: FuelUseTotal ≥ Minimum*Online  (only if Minimum>0)
 def minimum_load_rule(m, g, t):
-    if g not in m.UC or m.Minimum[g] <= 0:
+    if not uc_active(m, g):
+        return Constraint.Skip
+    if is_invest(m, g):
+        if m.min_frac[g] <= 0:
+            return Constraint.Skip
+        return m.Fuelusetotal[g,t] >= m.sum_in[g] * m.min_frac[g] * on_cap(m, g, t)
+    if m.Minimum[g] <= 0:
         return Constraint.Skip
     return m.Fuelusetotal[g,t] >= m.Minimum[g] * m.Online[g,t]
 
 # 12) Startup cost: Startcost ≥ StartupCost*(Online[t]–Online[t-1])  (only if cstart>0)
 def startup_cost_rule(m, g, t):
-    if g not in m.UC or m.cstart[g] <= 0:
+    if not uc_active(m, g) or m.cstart[g] <= 0:
         return Constraint.Skip
     # treat previous‐hour Offline before t=first as 0
     prev_on = 0 if t == m.T.first() else m.Online[g, m.T.prev(t)]
@@ -318,3 +346,9 @@ def add_constraints(model, cfg):
         model.GridRestriction = Constraint(model.T, rule=restrict_grid_import)
     if model.ElProdToGrid:
         model.ExportLimit = Constraint(model.T, rule=restrict_grid_export)
+
+    # Investment layer: OnCap = Online * capacity linearisation (investment mode only)
+    add_invest_constraints(model)
+
+    # RFNBO / Delegated-Act constraints (off unless enabled in cfg)
+    add_rfnbo_constraints(model, cfg)

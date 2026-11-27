@@ -43,6 +43,12 @@ def scale_tech_parameters(data, tech_df):
     data['capacity'] = capacity
     data['original_cap'] = orig_cap
 
+    # Unscaled values for the investment layer, where capacity is a variable:
+    #   fuel-use capacity = sum_in * output capacity, and minimum/ramp are fractions of it.
+    data['sum_in']    = sum_in_raw
+    data['min_frac']  = orig_min.astype(float).to_dict()
+    data['ramp_frac'] = orig_ramp.astype(float).to_dict()
+
     return data, tech_df
 
 def slice_time_series(data, n_hours):

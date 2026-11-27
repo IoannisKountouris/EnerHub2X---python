@@ -7,6 +7,58 @@ from src.model.sensitivities import apply_sensitivity_overrides
 from src.utils.assign_hours_to_weeks import build_full_year_week_map
 
 
+INVEST_COLUMNS = {
+    # column          default   meaning
+    'Invest':         0.0,      # 1 = capacity is a decision variable
+    'MaxCapacity':    0.0,      # total capacity upper bound (existing + new), output units (volume for storage); 0 = no bound
+    'CapexCapacity':  0.0,      # € per unit of output capacity (power for storage)
+    'CapexVolume':    0.0,      # € per unit of storage volume
+    'FixedOM':        0.0,      # fixed O&M, fraction of CAPEX per year (0.02 = 2 %)
+    'Lifetime':       0.0,      # years
+    'WACC':           0.0,      # discount rate, fraction (0.07 = 7 %)
+    'StorageRatio':   1.0,      # K: hours to fill the storage at full power (volume = K * power)
+    'IsStorage':      0.0,      # 1 = treat as storage even if StorageCap = 0
+}
+
+
+def _attach_invest_data(tech_df, xls, cfg):
+    """Add investment columns to tech_df from the optional 'InvestData' sheet.
+
+    The sheet has one row per technology with a 'tech' column plus any of
+    INVEST_COLUMNS. Missing columns/techs get the defaults. Outside
+    investment mode, all techs get the defaults (Invest = 0).
+    """
+    tech_df = tech_df.copy()
+    for col, default in INVEST_COLUMNS.items():
+        tech_df[col] = default
+
+    if not getattr(cfg, 'investment', False):
+        return tech_df
+
+    if 'InvestData' not in xls.sheet_names:
+        raise ValueError(
+            "Investment mode needs an 'InvestData' sheet in the scenario workbook "
+            f"({cfg.data_file}). Columns: tech, " + ", ".join(INVEST_COLUMNS)
+        )
+
+    inv = xls.parse('InvestData').dropna(how='all')
+    if 'tech' not in inv.columns:
+        raise ValueError("'InvestData' sheet must have a 'tech' column.")
+    inv = inv.set_index('tech')
+
+    unknown = [t for t in inv.index if t not in tech_df.index]
+    if unknown:
+        print(f"⚠ InvestData rows ignored (tech not in TechsIncluded): {unknown}")
+
+    for col, default in INVEST_COLUMNS.items():
+        if col in inv.columns:
+            vals = pd.to_numeric(inv[col], errors='coerce').fillna(default)
+            common = tech_df.index.intersection(vals.index)
+            tech_df.loc[common, col] = vals.loc[common].astype(float)
+
+    return tech_df
+
+
 def load_data(cfg):
     """
     Load all data for the Pyomo model from a single Excel workbook
@@ -141,8 +193,13 @@ def load_data(cfg):
     tech_df = tech_df.infer_objects(copy=False).fillna(0)
     tech_df = tech_df.infer_objects(copy=False).fillna(0)
 
+    # 7) Investment data (only read in investment mode, so dispatch runs are unchanged)
+    tech_df = _attach_invest_data(tech_df, xls, cfg)
+
     # 8) Identify your storage technologies G_s
-    G_s = tech_df.index[tech_df['StorageCap'] > 0].tolist()
+    #    (a candidate storage with no existing volume is flagged via InvestData.IsStorage)
+    is_storage = (tech_df['StorageCap'] > 0) | (tech_df['IsStorage'] > 0)
+    G_s = tech_df.index[is_storage].tolist()
 
     # -----------------------
     # 6) PROFILE & time-index T

@@ -80,8 +80,17 @@ def build_model(cfg: ModelConfig, final_strategic=False) -> ConcreteModel:
     if model.ElProdToGrid:
         print(f"Running with grid export to production ratio of {model.ElProdToGrid*100}% ...\n")
 
+    # Investment layer / formulation
+    model.Formulation = cfg.formulation
+    if cfg.formulation not in ('milp', 'lp'):
+        raise ValueError(f"formulation must be 'milp' or 'lp', got {cfg.formulation!r}")
+    if cfg.formulation == 'lp':
+        print("Running the LP formulation (no unit commitment, no storage binaries) ...\n")
+    if cfg.investment:
+        print("Running with endogenous investment (generation expansion) ...\n")
+
     define_sets(model, data)
-    define_params(model, data, tech_df)
+    define_params(model, data, tech_df, cfg)
     define_variables(model)
     add_constraints(model, cfg=cfg)
     define_objective(model, cfg=cfg)

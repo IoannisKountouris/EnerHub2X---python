@@ -233,15 +233,19 @@ def add_rfnbo_constraints(model, cfg):
         print(f"Running with RFNBO grid-share limit gamma = {gamma} ...\n")
 
     # Eq. 24 — hourly GHG intensity of hydrogen from grid electricity.
-    # Emissions of grid electricity (non-renewable share only) must stay below
-    # h2_ghg_limit × hydrogen produced in that hour by non-storage techs.
+    # All grid electricity carries the grid's (average) emission factor: the
+    # emissions of the full grid volume must stay below h2_ghg_limit × hydrogen
+    # produced in that hour by non-storage techs. The grid's renewable share
+    # (RED Art. 27(3), n-2) only decides how much fuel counts as RFNBO; it does
+    # not reduce emissions. (The paper's Eq. 24 multiplies by (1 - RE share);
+    # with an average grid factor that counts the renewables twice.)
     if ghg:
         h2 = pol['h2_fuel']
         h2_techs = [g for (g, f) in model.f_out if f == h2 and g not in model.G_s]
         if not h2_techs:
             print(f"⚠ RFNBO GHG constraint skipped: no technology produces '{h2}'.")
             return
-        coeff = (1.0 - pol['grid_re_share']) * pol['grid_emission_factor']
+        coeff = pol['grid_emission_factor']
         limit = pol['h2_ghg_limit']
 
         def rfnbo_ghg_rule(m, t):
@@ -249,8 +253,7 @@ def add_rfnbo_constraints(model, cfg):
             return coeff * m.Buy[area, 'Electricity', t] <= limit * prod
         model.RFNBO_GHG = Constraint(model.T, rule=rfnbo_ghg_rule)
         print(f"Running with RFNBO GHG limit {limit} tCO2/t{h2} "
-              f"(grid factor {pol['grid_emission_factor']} tCO2/MWh, "
-              f"RE share {pol['grid_re_share']}) ...\n")
+              f"(grid factor {pol['grid_emission_factor']} tCO2/MWh on the full grid volume) ...\n")
 
 
 # ----------------------------------------------------------------------

@@ -127,14 +127,15 @@ def build_kpi_frames(model, cfg, run_name=None):
     em = emissions_table(model, cfg, pol)
     src = electricity_sourcing(model, pol)
 
-    # RFNBO-relevant hydrogen intensity (Eq. 24 basis)
+    # RFNBO-relevant hydrogen intensity (Eq. 24 basis): full grid volume x grid
+    # emission factor per unit of hydrogen (the renewable share does not reduce emissions)
     h2 = pol['h2_fuel']
     h2_prod = sum(_v(model.Generation[g, h2, t])
                   for (g, f) in model.f_out if f == h2 and g not in model.G_s for t in model.T)
     grid_buy = 0.0
     if (pol['grid_area'], 'Electricity') in model.buyE:
         grid_buy = sum(_v(model.Buy[pol['grid_area'], 'Electricity', t]) for t in model.T)
-    h2_int = ((1 - pol['grid_re_share']) * pol['grid_emission_factor'] * grid_buy / h2_prod
+    h2_int = (pol['grid_emission_factor'] * grid_buy / h2_prod
               if h2_prod > 0 else math.nan)
 
     summary = [

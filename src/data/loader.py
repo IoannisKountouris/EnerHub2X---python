@@ -76,7 +76,7 @@ POLICY_KEYS = {
     'rfnbo_ghg_active':           0,        # 1 = Eq. 24 on
     'grid_area':                  'DK1',    # area where grid electricity is bought
     'grid_emission_factor':       0.0,      # tCO2/MWh of grid electricity
-    'grid_re_share':              0.0,      # renewable share of the grid mix, 0..1
+    'grid_re_share':              0.0,      # renewable share of the grid mix (n-2), 0..1: RFNBO volume, not emissions
     'h2_ghg_limit':               3.38,     # tCO2/t H2
     'h2_fuel':                    'H2',     # fuel name of electrolytic hydrogen
 }

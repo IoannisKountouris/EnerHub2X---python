@@ -213,14 +213,17 @@ python -m src.model_run --rfnbo_ghg --grid_emission_factor 0.15 --grid_re_share 
 | `rfnbo_gamma` | Eq. 23: annual grid purchases ≤ γ × electricity use; 0 = islanded (0) |
 | `rfnbo_ghg_active` | 1 = Eq. 24 on (0) |
 | `grid_area` | Area where grid electricity is bought (DK1) |
-| `grid_emission_factor` | tCO₂/MWh of grid electricity (0) |
-| `grid_re_share` | Renewable share of the grid mix, 0..1 (0) |
+| `grid_emission_factor` | tCO₂/MWh of grid electricity, average intensity, applied to the full grid volume (0) |
+| `grid_re_share` | Renewable share of the grid mix (RED Art. 27(3), year n−2), 0..1: the share of grid electricity that counts as renewable (RFNBO volume); it does **not** reduce emissions (0) |
 | `h2_ghg_limit` | tCO₂ per t H₂ (3.38) |
 | `h2_fuel` | Fuel name of electrolytic hydrogen (H2) |
 
-Eq. 24 caps, every hour, the emissions of the non-renewable share of grid electricity at
-`h2_ghg_limit` (tCO₂/t H₂) times the hydrogen produced in that hour (Eq. 24). All grid electricity is
-attributed to hydrogen, as in the paper. PPAs and the exclusion of non-renewable H₂ from the target are not modelled yet.
+Eq. 24 caps, every hour, the emissions of **all** grid electricity (grid volume × `grid_emission_factor`) at
+`h2_ghg_limit` (tCO₂/t H₂) times the hydrogen produced in that hour. All grid electricity is attributed to hydrogen,
+as in the paper. Unlike the paper's Eq. 24, the renewable share does not reduce the emissions: with an average grid
+emission factor, `(1 − RE share)` would count the renewables twice; the renewable share only determines how much of
+the fuel counts as RFNBO. Excluding the non-renewable share of grid-based hydrogen from a renewable-fuel target is not
+modelled yet.
 
 ## Input Data
 
@@ -262,7 +265,8 @@ Use `--run_name` to choose the folder name. `Results.xlsx` also holds tidy KPI s
 | `Emissions` | Emissions of purchased fuels. Grid electricity uses `grid_emission_factor`; other fuels use `emission_factor_<Fuel>` rows in the `Policy` sheet (e.g. `emission_factor_NatGas`) |
 | `ElectricitySourcing` | Electricity by source: on-site generators, grid renewable / non-renewable (split by `grid_re_share`) |
 
-Total emissions use the full grid factor; the H₂ GHG intensity uses only the non-renewable share (Eq. 24 basis).
+Emissions and the H₂ GHG intensity use the full grid volume × `grid_emission_factor`; `grid_re_share` only splits
+grid electricity into renewable / non-renewable volume (RFNBO accounting).
 
 ## Plotting
 

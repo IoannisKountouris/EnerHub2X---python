@@ -50,7 +50,7 @@ class ModelConfig:
     rfnbo_ghg:              bool    = None      # Eq. 24: hourly GHG intensity cap on H2 from grid electricity
     grid_area:              str     = None      # area where grid electricity is bought (default DK1)
     grid_emission_factor:   float   = None      # tCO2 per MWh of grid electricity (default 0)
-    grid_re_share:          float   = None      # renewable share of the grid mix (RED Art. 27(3)), 0..1 (default 0)
+    grid_re_share:          float   = None      # renewable share of the grid mix (RED Art. 27(3), year n-2), 0..1: share of grid power counting as renewable (RFNBO volume), not an emission reduction (default 0)
     h2_ghg_limit:           float   = None      # tCO2 per t H2 allowed (default 3.38, Delegated Act 70 % saving)
     h2_fuel:                str     = None      # fuel name of electrolytic hydrogen (default H2)
 

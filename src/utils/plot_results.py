@@ -1,9 +1,9 @@
 """
-plot_results.py — paper-style figures from one or more run folders.
+src/utils/plot_results.py — paper-style figures from one or more run folders.
 
-    python plot_results.py results/Baseline                       # -> results/Baseline/plots/
-    python plot_results.py results/A results/B --out results/cmp  # comparison of runs
-    python plot_results.py --all                                  # every run folder in results/
+    python -m src.utils.plot_results results/Baseline                       # -> results/Baseline/plots/
+    python -m src.utils.plot_results results/A results/B --out results/cmp  # comparison of runs
+    python -m src.utils.plot_results --all                                  # every run folder in results/
 
 Figures (after Kountouris et al., Applied Energy 397 (2025) 126168):
     lcox_<fuel>.png          LCoX decomposition per run           (paper Figs. 2, 4, 7)
@@ -12,7 +12,7 @@ Figures (after Kountouris et al., Applied Energy 397 (2025) 126168):
     capacity.png             existing vs new capacity per tech     (paper Tables 4-5)
     duration_curves_<run>.png product / H2 / wind / solar / battery (paper Fig. 3)
 
-Each run folder needs the Results.xlsx written by model_run.py (Summary, LCOX,
+Each run folder needs the Results.xlsx written by src/model_run.py (Summary, LCOX,
 Emissions, ElectricitySourcing sheets; Investment when --investment was used).
 """
 

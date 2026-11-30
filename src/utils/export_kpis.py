@@ -1,7 +1,7 @@
 # src/utils/export_kpis.py
 """
 Tidy KPI tables written next to the detailed results, for plotting and
-cross-run comparison (see plot_results.py):
+cross-run comparison (see src/utils/plot_results.py):
 
   Summary              key/value run metadata and totals
   LCOX                 cost components (EUR over the modelled horizon) and the

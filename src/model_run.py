@@ -1,4 +1,5 @@
-# scripts/run_model.py
+# src/model_run.py — build, solve, re-solve for duals, export.
+# Run from the project root:  python -m src.model_run --help
 import argparse
 from pyomo.environ import SolverFactory, Suffix, value, Var, Binary, TransformationFactory, Constraint
 from pyomo.opt import TerminationCondition
@@ -18,7 +19,7 @@ from dataclasses import asdict
 from pathlib import Path
 from src.utils.check_co2_wedge import check_co2_wedge, CO2WedgeConfig
 from src.utils.trace_co2liq_price import trace_co2liq_price
-from plot_results import make_plots
+from src.utils.plot_results import make_plots
 
 def parse_args():
     p = argparse.ArgumentParser()

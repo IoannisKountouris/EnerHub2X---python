@@ -12,14 +12,14 @@ results/<COMPARISON_NAME>/.
 
 All option names are the fields of src/config.py (ModelConfig); a misspelt
 name stops the script with an error. The command-line interface
-(python model_run.py --help) still works as before.
+(python -m src.model_run --help) still works as before.
 """
 
 from pathlib import Path
 
 from src.config import ModelConfig
-from model_run import run_model, run_folder_name
-from plot_results import make_plots
+from src.model_run import run_model, run_folder_name
+from src.utils.plot_results import make_plots
 
 
 # ======================================================================

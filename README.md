@@ -110,7 +110,9 @@ The model follows a modular structure:
 - data/: Excel data loading, preprocessing, and sensitivity cases
 - model/: Sets, parameters, variables, constraints, and objective
 - utils/: Export tools, diagnostics, and infeasibility analysis
-- model_run.py: Execution script
+- main.py: study set-up (settings + list of runs) — the entry point
+- src/model_run.py: run logic and command-line interface (`python -m src.model_run`)
+- src/utils/plot_results.py: figures (`python -m src.utils.plot_results`)
 
 ## Software Requirements
 
@@ -142,12 +144,12 @@ Each run writes to `results/<run_name>/`; with several runs a comparison set of 
 
 Running the model without specifying a data file executes the default baseline scenario:
 
-python model_run.py
+python -m src.model_run
 
 ### Multiple-scenario run
 The model can be run in multi-scenario mode by iterating over all Excel files found in the `scenarios/` directory.
 
-python model_run.py --multiple_scenarios true
+python -m src.model_run --multiple_scenarios true
 
 In this mode, each Excel file in `scenarios/` is treated as an independent scenario and solved sequentially.
 
@@ -166,8 +168,8 @@ With `--investment`, capacities of selected technologies become decision variabl
 Without the flag the model is the dispatch model, unchanged.
 
 ```
-python model_run.py --investment --invest_file templates/Investment_template.xlsx                     # MILP
-python model_run.py --investment --invest_file templates/Investment_template.xlsx --formulation lp    # LP (faster)
+python -m src.model_run --investment --invest_file templates/Investment_template.xlsx                     # MILP
+python -m src.model_run --investment --invest_file templates/Investment_template.xlsx --formulation lp    # LP (faster)
 ```
 
 ### Objective
@@ -233,9 +235,9 @@ Both constraints are off unless switched on there (`rfnbo_grid_share_active`, `r
 command line. Command-line values override the sheet:
 
 ```
-python model_run.py --rfnbo_gamma 0                  # islanded: no grid electricity (Eq. 23)
-python model_run.py --rfnbo_gamma 0.3                # grid purchases ≤ 30 % of electricity use over the year
-python model_run.py --rfnbo_ghg --grid_emission_factor 0.15 --grid_re_share 0.77 --h2_ghg_limit 3.38
+python -m src.model_run --rfnbo_gamma 0                  # islanded: no grid electricity (Eq. 23)
+python -m src.model_run --rfnbo_gamma 0.3                # grid purchases ≤ 30 % of electricity use over the year
+python -m src.model_run --rfnbo_ghg --grid_emission_factor 0.15 --grid_re_share 0.77 --h2_ghg_limit 3.38
 ```
 
 | `Policy` sheet parameter | Meaning (default) |
@@ -281,7 +283,7 @@ results/
     Results.xlsx                  # detailed results + KPI sheets (below)
     Inputs.xlsx                   # all sets and parameters used
     CO2_wedge_check.csv, trace_co2liq_price.csv
-    plots/                        # with --plot, or plot_results.py
+    plots/                        # with --plot, or src/utils/plot_results.py
   Baseline_inv_lp_test336/        # tags: strategic, inv, lp, cost/profit (non-default), test<N>
 ```
 
@@ -298,13 +300,13 @@ Total emissions use the full grid factor; the H₂ GHG intensity uses only the n
 
 ## Plotting
 
-`plot_results.py` makes paper-style figures from one or more run folders:
+`src/utils/plot_results.py` makes paper-style figures from one or more run folders:
 
 ```
-python model_run.py --plot                                        # plots for this run
-python plot_results.py results/Baseline                           # -> results/Baseline/plots/
-python plot_results.py results/A results/B --out results/compare  # side-by-side comparison
-python plot_results.py --all                                      # every run in results/
+python -m src.model_run --plot                                        # plots for this run
+python -m src.utils.plot_results results/Baseline                           # -> results/Baseline/plots/
+python -m src.utils.plot_results results/A results/B --out results/compare  # side-by-side comparison
+python -m src.utils.plot_results --all                                      # every run in results/
 ```
 
 | Figure | Content (paper reference) |

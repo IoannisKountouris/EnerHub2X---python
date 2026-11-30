@@ -598,7 +598,7 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
                 # 10) Objective function decomposition
                 df_decomp.to_excel(writer, sheet_name="ObjDecomp", index=False)
 
-                # 10b) KPI tables for plotting / comparison (plot_results.py)
+                # 10b) KPI tables for plotting / comparison (src/utils/plot_results.py)
                 for sheet, df_kpi in build_kpi_frames(model, cfg, run_name=default.parent.name).items():
                     df_kpi.to_excel(writer, sheet_name=sheet, index=False)
 

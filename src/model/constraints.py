@@ -4,7 +4,7 @@ from pyomo.environ import Constraint
 from src.model.investment import (
     has_capacity, is_invest, cap_out, fueluse_cap, on_cap,
     storage_uses_binary, uc_active,
-    add_invest_constraints, add_rfnbo_constraints,
+    add_invest_constraints, add_rfnbo_constraints, resolve_policy,
 )
 
 # 1) Flows imported to technologies
@@ -78,10 +78,6 @@ def volume_final_soc(m, g):
 
 # 4) Energy balance equations
 def balance_rule(m, a, e, t, cfg):
-    # Skip CO2 balance if specified (for methanol submodel in strategic configuration)
-    if getattr(m, "SkipCO2Balance", False) and e == cfg.co2_label:
-        return Constraint.Skip
-
     # 1) GAMS $‐guard: buyE(a,e) OR saleE(a,e) OR any tech at area a with (in or out) of e
     has_buy  = (a,e) in m.buyE
     has_sale = (a,e) in m.saleE
@@ -274,38 +270,25 @@ def startup_cost_rule(m, g, t):
     prev_on = 0 if t == m.T.first() else m.Online[g, m.T.prev(t)]
     return m.Startcost[g,t] >= m.cstart[g] * (m.Online[g,t] - prev_on)
 
-# 13) Electricity Mandate (Green H2)
-def green_electricity_import(m, a, e, t):
-    if (a, e) != ('DK1', 'Electricity'):
-        return Constraint.Skip
-    if m.price_buy[a, e, t] > 20.0:
-        return m.Buy[a, e, t] == 0
-    return Constraint.Skip
-    
+# 13) Hourly grid limits at the grid area (Policy sheet 'grid_area', default DK1)
 def restrict_grid_import(m, t):
-    # Grid electricity buy at time t — only DK1
-    grid_buy = m.Buy['DK1', 'Electricity', t]
-
-    # Total electricity used by all technologies at time t
+    # Grid electricity bought at time t <= mandate ratio x electricity used by all technologies
+    grid_buy = m.Buy[m.GridArea, 'Electricity', t]
     total_electricity_use = sum(
         m.Fueluse[g, 'Electricity', t]
         for (g, f) in m.f_in
         if f == 'Electricity'
     )
-
-    return grid_buy <= m.ElectricityMandate* total_electricity_use
+    return grid_buy <= m.ElectricityMandate * total_electricity_use
 
 def restrict_grid_export(m, t):
-    # Grid electricity sale at time t — only DK1
-    grid_sale = m.Sale['DK1', 'Electricity', t]
-
-    # Total electricity produced at time t by any tech that exports electricity
+    # Grid electricity sold at time t <= ratio x electricity produced by all technologies
+    grid_sale = m.Sale[m.GridArea, 'Electricity', t]
     total_generation = sum(
         m.Generation[g, 'Electricity', t]
         for (g, f) in m.f_out
         if f == 'Electricity'
     )
-
     return grid_sale <= m.ElProdToGrid * total_generation
 
 # 14) Weekly demand
@@ -350,12 +333,14 @@ def add_constraints(model, cfg):
     model.Capacity = Constraint(model.G, model.T, rule=capacity_rule)
     model.MinimumLoad = Constraint(model.G, model.T, rule=minimum_load_rule)
     model.StartupCost = Constraint(model.G, model.T, rule=startup_cost_rule)
-    model.TargetDemand = Constraint(model.DemandFuel, rule=target_demand_rule)
-    if model.GreenElectricity:
-        model.GreenGrid = Constraint(model.buyE, model.T, rule=green_electricity_import)
-    if model.ElectricityMandate:
+    if cfg.demand_target:
+        model.TargetDemand = Constraint(model.DemandFuel, rule=target_demand_rule)
+
+    # Hourly grid limits, only where the grid area trades electricity
+    model.GridArea = resolve_policy(model, cfg)['grid_area']
+    if model.ElectricityMandate and (model.GridArea, 'Electricity') in model.buyE:
         model.GridRestriction = Constraint(model.T, rule=restrict_grid_import)
-    if model.ElProdToGrid:
+    if model.ElProdToGrid and (model.GridArea, 'Electricity') in model.saleE:
         model.ExportLimit = Constraint(model.T, rule=restrict_grid_export)
 
     # Investment layer: OnCap = Online * capacity linearisation (investment mode only)

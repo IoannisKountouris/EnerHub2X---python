@@ -1,106 +1,60 @@
-# EnerHub2X-Pricing
+# EnerHub2X
 
-EnerHub2X-Pricing is a Python/Pyomo implementation of a MILP optimisation model for system analysis of integrated energy hubs. The model **optimises hourly operation** of the hub across multiple energy carriers, including electricity, hydrogen, CO₂, and synthetic fuels.
+EnerHub2X is a Python/Pyomo model of **multi-carrier energy hubs** (Power-to-X, industrial symbiosis, hydrogen and
+e-fuel production). For any hub described in an Excel workbook it can
 
-The original formulation of this model was developed by **Ioannis Kountouris** in **GAMS** for the analysis of energy hubs and Power-to-X systems. EnerHub2X-Pricing is an implementation in Python, extended to include fair-price mechanisms for CO₂ based on shadow prices.
+- **dispatch** an existing plant: optimal hourly operation with fixed capacities, or
+- **plan capacity**: choose the capacities of selected technologies together with their hourly operation
+  (generation expansion), minimising the cost of meeting a fuel delivery contract.
 
-The model is solved using the **Gurobi** optimiser and uses Excel-based inputs to ensure transparency, traceability, and reproducibility.
+The formulation follows Kountouris et al., *Renewable hydrogen and ammonia production: Location-specific
+considerations and competitive market dynamics in Europe*, Applied Energy 397 (2025) 126168, and the original
+GAMS implementation of EnerHub2X by Ioannis Kountouris. The model is solved with **Gurobi**.
 
-This repository includes:
-- A **Python/Pyomo re-implementation** of the original GAMS model
-- Structural refactoring for modularity and maintainability
-- Extended diagnostics and export functionality
-- A dedicated emphasis on carbon pricing and marginal value analysis
+## What the model does
 
-The mathematical structure and modelling philosophy closely follow the original GAMS formulation, while extending it to support pricing‑oriented studies and modern Python workflows.
+- Hourly operation over a full year (or a shorter test horizon) with perfect foresight
+- Any set of areas, carriers and technologies, defined in Excel (no code changes for a new hub)
+- Conversion technologies with fixed input/output ratios (Carriermix), storage with charge/discharge limits
+- Unit commitment for flexible PtX units: minimum load, ramping, start-up costs (MILP), or a faster LP variant
+- Trade with external markets (price taker), interconnector limits, hourly grid import/export limits
+- Fuel delivery contracts per hour, day, week, month or year
+- Optional capacity expansion with annualised CAPEX, fixed O&M, lifetime and WACC per technology
+- Optional RFNBO / Delegated-Act rules: islanded operation (grid share γ) and the hydrogen GHG-intensity cap
+- Shadow prices of every carrier balance and of the delivery contract
+- KPIs and figures: levelised cost (LCoX) decomposition, electricity sourcing, emissions, capacities, duration curves
 
-## What can the model do?
+## Example hub: GreenLab Skive
 
-The model solves a profit-maximisation problem to **determine optimal production, storage, conversion, and trading decisions** for an integrated energy hub under technical, economic, and policy constraints.
+`scenarios/Data_Baseline.xlsx` describes the GreenLab Skive Power-to-Methanol hub (Denmark, DK1) and is the worked
+example for building a hub: wind, solar and a battery; two electrolysers; methanol synthesis; a biogas plant
+whose upgrading unit supplies biogenic CO₂ (liquefaction, storage, compression); hydrogen storage; a natural-gas
+boiler for process heat; trade with the DK1 grid; and a contract of 8,000 t methanol per year in 52 weekly
+deliveries. The other workbooks in `scenarios/` are variants of the same site.
 
-Specifically, the model can:
+To model another hub, copy this workbook and change its sheets:
 
-- Maximize total system profit
-- Optimize hourly dispatch across multiple energy carriers (electricity, hydrogen, CO₂, methanol, heat, etc.)
-- Respect technical and operational constraints such as capacity, ramping, and storage limits
-- Represent unit commitment and startup costs
-- Model storage dynamics with explicit charge/discharge decisions
-- Enforce demand targets and policy‑driven constraints
-- Compute shadow prices for multiple energy constraints
-- Diagnose infeasibilities using automatic IIS extraction
+| Sheet | Content |
+|---|---|
+| `TechsIncluded`, `AllTechs` | Technologies in the hub |
+| `Location`, `Flowset` | Areas, which technology sits where, and carrier flows between areas |
+| `Carriermix` | Inputs and outputs of each technology per unit of output |
+| `Techdata` | Capacity, minimum load, ramp rate, storage volume, variable O&M, start-up cost |
+| `Profile` | Hourly availability (e.g. wind and solar capacity factors) |
+| `Price`, `ElSpot` | Hourly buy and sell prices of external markets |
+| `InterconnectorCapacity` | Hourly import/export limits |
+| `DemandHourly`, `DemandTarget` | Hourly demands and the delivery contract |
+| `Policy` (optional) | RFNBO rules and emission factors (template in `templates/`) |
 
-## Model Scope and Assumptions
-
-- Hourly time resolution (typically one full year)
-- Fixed or exogenously defined capacities by default; optional endogenous capacity expansion (see [Investment layer](#investment-layer-optional))
-- Centralised optimisation of a single energy hub
-- Perfect foresight over the modelled time horizon
-- Linear and mixed‑integer linear constraints
-- Internal energy and material balances fully enforced
-
-## Energy Carriers and Technologies
-
-### Energy and Material Carriers
-- Electricity
-- Hydrogen
-- CO₂
-- Methanol
-- Heat
-- Biogas
-- Biomethane
-
-### Conversion Technologies
-- Electrolysis (hydrogen production)
-- CO₂ hydrogenation (e‑methanol)
-- Biogas
-- Biogas Upgrade (CO₂ source)
-- Compression and conversion units
-
-### Storage Technologies
-- Electrical storage (battery)
-- Hydrogen storage
-- CO₂ storage
-
-Technologies and carrier links are defined explicitly via Excel input data (Carriermix).
-
-## External Markets and Carbon Pricing
-
-The hub behaves as a **price taker** with respect to external markets. Prices and availability of external resources are exogenously defined.
-
-External market inputs include:
-- Electricity import and export prices (Day-ahead market)
-- Natural gas seasonal prices
-- E-fuel selling prices
-- Interconnector capacities
-- Policy‑driven price filters (e.g. green electricity constraints)
-
-Carbon pricing enters the optimisation directly through:
-- CO₂ balance constraints
-- Shadow prices on CO₂‑related constraints
+Investment data (costs, lifetimes, capacity limits) lives in a separate workbook (see below).
 
 ## Workflow
 
-1. **Input preparation**  
-   All model inputs are provided via a single Excel file, including technologies, prices, demands, and time series.
-   
-   By default, the model uses the baseline scenario located in:
-   
-   scenarios/Data_Baseline.xlsx
-   
-   This default is defined in `config.py` as:
-   DEFAULT_DATA_FILE = os.path.join(os.getcwd(), "scenarios", "Data_Baseline.xlsx")
-
-3. **Model build**  
-   The Pyomo model is assembled modularly: sets → parameters → variables → constraints → objective.
-
-4. **MIP solve**  
-   The mixed‑integer problem is solved using Gurobi.
-
-5. **LP re‑solve for pricing**  
-   Integer variables are fixed, and the model is re‑solved as a linear program to extract dual values.
-
-6. **Export and diagnostics**  
-   Result and input files are exported to the "results" folder in Excel format.
+1. **Inputs**: an operation workbook per hub/scenario (`scenarios/`) and, for capacity planning, an investment workbook.
+2. **Build**: sets → parameters → variables → constraints → objective (`src/model/`).
+3. **Solve**: MILP (or LP) with Gurobi.
+4. **Prices**: binaries (and invested capacities) are fixed and the model is re-solved as an LP for the duals.
+5. **Export**: everything for the run goes to `results/<run_name>/`; figures with `--plot`.
 
 ## Model Architecture
 
@@ -109,28 +63,25 @@ main.py                      study set-up: settings + list of runs (entry point)
 src/
   config.py                  every model option (ModelConfig)
   model_run.py               build → solve → dual re-solve → export; CLI: python -m src.model_run
-  data/                      Excel loading, preprocessing, sensitivity cases
+  data/                      Excel loading and preprocessing
   model/                     sets, parameters, variables, constraints, objective, investment layer
-  strategic/                 strategic CO2 market loop
   utils/                     exports, KPIs, plots (python -m src.utils.plot_results), diagnostics
-scenarios/                   operation workbooks (one per scenario)
+scenarios/                   operation workbooks (Skive example + variants)
 templates/                   Investment and Policy workbook templates
-results/                     one folder per run (+ Scenario_Analysis.xlsx from scripts/)
-scripts/                     cross-scenario comparison scripts (run from the project root)
-notebooks/                   analysis notebooks
+results/                     one folder per run
 ```
 
 ## Software Requirements
 
 - Python 3.10 or newer
-- Gurobi Optimiser with a valid license (Any open-source solver can also work)
+- Gurobi Optimiser with a valid licence
 - Python dependencies listed in requirements.txt
 
 ## Installation
 
-Install Python dependencies using:
-
+```
 pip install -r requirements.txt
+```
 
 ## Running the model from main.py (recommended)
 
@@ -144,28 +95,15 @@ python main.py
 Each run writes to `results/<run_name>/`; with several runs a comparison set of figures is written to
 `results/comparison/`. Option names are the fields of `src/config.py`.
 
-## Running the model (via terminal)
+## Running the model from the terminal
 
-### Single-scenario run (default)
-
-Running the model without specifying a data file executes the default baseline scenario:
-
-python -m src.model_run
-
-### Multiple-scenario run
-The model can be run in multi-scenario mode by iterating over all Excel files found in the `scenarios/` directory.
-
-python -m src.model_run --multiple_scenarios true
-
-In this mode, each Excel file in `scenarios/` is treated as an independent scenario and solved sequentially.
-
-Optional flags allow:
-- Short horizon test runs
-- Penalty tuning for slack variables
-- Enabling or disabling demand targets
-- Electricity import/export mandates
-- Sensitivity case execution
-- Running multiple scenarios by iterating over all Excel files in the `scenarios/` folder
+```
+python -m src.model_run                          # dispatch of scenarios/Data_Baseline.xlsx
+python -m src.model_run --data_file scenarios/Data_H2Sales.xlsx
+python -m src.model_run --multiple_scenarios     # every workbook in scenarios/
+python -m src.model_run --test --n-test 336      # first two weeks only
+python -m src.model_run --help                   # all options
+```
 
 ## Investment layer (optional)
 
@@ -229,7 +167,6 @@ Notes:
   a small cycling cost (`--storage_cycle_cost`, default 0.01 €/unit) prevents simultaneous charge and discharge.
 - `--formulation lp` drops unit commitment (minimum load, ramping, start-ups) and storage binaries for all technologies.
 - Duals are computed with the invested capacities fixed (short-run prices). Use `--duals_free_capacity` for long-run prices.
-- The strategic CO₂ loop does not support `--investment` yet.
 - With `--objective profit` and grid sales allowed, merchant generation may expand up to `MaxCapacity`;
   the cost objective (default with `--investment`) does not have this behaviour.
 
@@ -278,7 +215,7 @@ After a successful run, the model exports:
 - Aggregated technology and area summaries
 - Energy flows between areas
 - Market transactions
-- Dual values (shadow prices) for selected constraints
+- Shadow prices: `Prices` (hourly, every area.carrier balance) and `Duals` (delivery contract per period)
 - A full export of the inputs considered in the run
 
 Each run writes everything to its own folder, `results/<run_name>/`:
@@ -288,9 +225,8 @@ results/
   Baseline/                       # scenario name
     Results.xlsx                  # detailed results + KPI sheets (below)
     Inputs.xlsx                   # all sets and parameters used
-    CO2_wedge_check.csv, trace_co2liq_price.csv
     plots/                        # with --plot, or src/utils/plot_results.py
-  Baseline_inv_lp_test336/        # tags: strategic, inv, lp, cost/profit (non-default), test<N>
+  Baseline_inv_lp_test336/        # tags: inv, lp, cost/profit (non-default), test<N>
 ```
 
 Use `--run_name` to choose the folder name. `Results.xlsx` also holds tidy KPI sheets used for plotting:
@@ -335,5 +271,6 @@ If the model is infeasible, the framework can:
 - Power-to-X system analysis
 - Industrial energy hubs
 - CO₂ capture, utilization, and storage systems
+- Capacity planning of PtX hubs (greenfield or expansion)
 - Energy market participation studies
-- Carbon pricing and policy impact assessment
+- Location and policy comparisons (RFNBO rules, financing, prices)

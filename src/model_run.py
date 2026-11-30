@@ -14,8 +14,6 @@ from src.model.builder import build_model
 from src.utils.export_results import export_results
 from src.utils.export_inputs import export_inputs
 from src.utils.max_constraint_violation import detect_max_constraint_violation
-from src.utils.check_co2_wedge import check_co2_wedge, CO2WedgeConfig
-from src.utils.trace_co2liq_price import trace_co2liq_price
 from src.utils.plot_results import make_plots
 
 def parse_args():
@@ -23,17 +21,13 @@ def parse_args():
     p.add_argument('--test', action='store_true', help="short horizon test run")
     p.add_argument('--n-test', type=int, help="hours to keep when --test is on")
     p.add_argument('--penalty', type=float, help="penalty multiplier for slack in objective")
-    p.add_argument('--demand_target', type=lambda x: x.lower() == 'true', help="choose whether to enforce methanol annual demand target")
-    p.add_argument('--sensitivity', type=lambda x: x.lower() == 'true', help="apply sensitivity case adjustments")
-    p.add_argument('--green_electricity', type=lambda x: x.lower() == 'true', help="restrict grid electricity buy to <20 €/MWh")
-    p.add_argument('--electricity_mandate', type=float, help="restricts electricity imports to a percent of consumption each hour")
-    p.add_argument('--el_prod_to_grid', type=float, help="restricts electricity exports to a percent of generation each hour")
+    p.add_argument('--demand_target', type=lambda x: x.lower() == 'true', help="true/false: enforce the DemandTarget sheet")
+    p.add_argument('--electricity_mandate', type=float, help="grid import <= ratio * electricity use, each hour (0 = off)")
+    p.add_argument('--el_prod_to_grid', type=float, help="grid export <= ratio * electricity production, each hour (0 = off)")
     p.add_argument('--multiple_scenarios', action='store_true', help="Run all Excel scenarios in 'scenarios' folder")
     p.add_argument('--data_file', type=str, help="Path to single Excel scenario file")
     p.add_argument('--run_name', type=str, help="name of the results folder (default: scenario + mode tags)")
     p.add_argument('--plot', action='store_true', help="make the standard plots after the run (results/<run>/plots)")
-    p.add_argument('--strategic', action='store_true', help="Run strategic Cournot loop for CO2")
-    p.add_argument('--co2_market_price', type=float, help="CO2 market price when strategic config is on")
 
     # Investment layer
     p.add_argument('--investment', action='store_true', help="endogenous capacity expansion (needs InvestData, see --invest_file)")
@@ -56,7 +50,7 @@ def parse_args():
 
     return p.parse_args()
 
-def run_model(cfg, max_iter=30, scenario_name=None, run_dir=None):
+def run_model(cfg, scenario_name=None, run_dir=None):
     # All outputs of this run go to one folder: results/<run name>/
     if run_dir is None:
         run_dir = Path('results') / run_folder_name(cfg, scenario_name or 'run')
@@ -77,35 +71,8 @@ def run_model(cfg, max_iter=30, scenario_name=None, run_dir=None):
             continue
         print(f"{key}: {option}")
 
-    # ------------------------------
-    # Strategic run
-    # ------------------------------
-    if cfg.strategic and cfg.investment:
-        raise ValueError("The strategic CO2 loop does not support --investment yet; run them separately.")
-
-    if cfg.strategic:
-        from src.strategic.strategic_loop import run_co2_market_equilibrium
-        final_strategic_model, dual_values, results_summary = run_co2_market_equilibrium(cfg, max_iter=max_iter)
-        print("Final strategic model run completed...")
-        
-        print("Exporting final results ...")
-        export_inputs(final_strategic_model, cfg, 
-                      path=str(run_dir / "Inputs.xlsx"))
-        export_results(final_strategic_model, cfg, 
-                       path=str(run_dir / "Results.xlsx"),
-                       dual_values=dual_values, 
-                       additional_results=results_summary)
-
-        elapsed = time.time() - start_time
-        print(f"Total elapsed time: {elapsed:.2f} seconds")
-
-        return final_strategic_model, dual_values, results_summary
-
-    # ------------------------------
-    # Standard run
-    # ------------------------------
     model = build_model(cfg)
-    model.name = 'GreenlabSkive_CK'
+    model.name = scenario_name or Path(cfg.data_file).stem
     print(f"Model {model.name} built successfully.\n")
 
     model.dual = Suffix(direction=Suffix.IMPORT)
@@ -136,8 +103,9 @@ def run_model(cfg, max_iter=30, scenario_name=None, run_dir=None):
         print("✘ Model is infeasible. Extracting IIS …")
         grb = solver._solver_model
         grb.computeIIS()
-        grb.write("model_iis.ilp")
-        print(" → IIS written to model.ilp.iis.")
+        iis_file = run_dir / "model_iis.ilp"
+        grb.write(str(iis_file))
+        print(f" → IIS written to {iis_file}")
     elif term == TerminationCondition.unbounded:
         print("⚠ MIP is unbounded (with integer vars).  → Relaxing integrality to extract a ray…")
 
@@ -219,23 +187,6 @@ def run_model(cfg, max_iter=30, scenario_name=None, run_dir=None):
     print(f"→ LP objective (continuous, binaries fixed) = {lp_obj:,.2f}\n")
     print("LP solve finished.\n")
 
-    check_co2_wedge(
-        model,
-        CO2WedgeConfig(
-            area_co2="Skive",
-            area_el="DK1",              # change to "Skive" if you truly price electricity at Skive
-            tech_compressor="CO2Compressor",
-            out_csv=str(run_dir / "CO2_wedge_check.csv"),
-        )
-    )
-
-    trace_co2liq_price(
-        model,
-        area="Skive",
-        area_el="DK1",
-        out_csv=str(run_dir / "trace_co2liq_price.csv"),
-    )
-
     results_path = str(run_dir / "Results.xlsx")
     inputs_path  = str(run_dir / "Inputs.xlsx")
     print("Exporting to Excel ... ")
@@ -257,8 +208,6 @@ def run_folder_name(cfg, scenario_name, run_name=None):
     if run_name:
         return run_name
     parts = [scenario_name]
-    if cfg.strategic:
-        parts.append('strategic')
     if cfg.investment:
         parts.append('inv')
     if cfg.formulation != 'milp':
@@ -277,13 +226,9 @@ def config_from_args(args, data_file=None):
         'n_test':               args.n_test,
         'penalty':              args.penalty,
         'demand_target':        args.demand_target,
-        'sensitivity':          args.sensitivity,
-        'green_electricity':    args.green_electricity,
         'electricity_mandate':  args.electricity_mandate,
         'el_prod_to_grid':      args.el_prod_to_grid,
         'data_file':            data_file or args.data_file,
-        'strategic':            args.strategic,
-        'co2_market_price':     args.co2_market_price,
         'investment':           args.investment,
         'invest_file':          args.invest_file,
         'objective':            args.objective,

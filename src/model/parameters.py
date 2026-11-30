@@ -84,4 +84,10 @@ def define_params(model, data, tech_df, cfg=None):
     # Investment layer (empty G_inv outside investment mode)
     define_invest_params(model, data, tech_df, cfg)
 
-    print(f"Weekly Methanol Demand Target: {value(model.DemandTarget['Target1', 'DK1.Methanol']):.2f} tons\n")
+    # Summary of the demand contract (any target fuels, any delivery period)
+    totals, counts = {}, {}
+    for (step, af) in model.DemandFuel:
+        totals[af] = totals.get(af, 0.0) + value(model.DemandTarget[step, af])
+        counts[af] = counts.get(af, 0) + 1
+    for af, tot in totals.items():
+        print(f"Demand target {af}: {tot:,.2f} in {counts[af]} delivery period(s)\n")

@@ -48,15 +48,9 @@ SETTINGS = dict(
     h2_ghg_limit=None,          # tCO2/t H2
 
     # --- Other operation settings -------------------------------------
-    green_electricity=False,    # only buy grid electricity below 20 EUR/MWh
-    electricity_mandate=1.0,    # grid import <= ratio * electricity use, each hour
-    el_prod_to_grid=1.0,        # grid export <= ratio * electricity production, each hour
+    electricity_mandate=1.0,    # grid import <= ratio * electricity use, each hour (0 = off)
+    el_prod_to_grid=1.0,        # grid export <= ratio * electricity production, each hour (0 = off)
     penalty=1e9,                # penalty on slack variables
-    sensitivity=False,          # apply sensitivity overrides (src/model/sensitivities.py)
-
-    # --- Strategic CO2 market (not combinable with investment) ---------
-    strategic=False,
-    co2_market_price=150.0,
 
     # --- Horizon --------------------------------------------------------
     test_mode=False,            # True = only the first n_test hours (quick tests)
@@ -68,15 +62,16 @@ SETTINGS = dict(
 # 'run_name' (optional) names the results folder.
 # ======================================================================
 RUNS = [
+    # Example hub: GreenLab Skive (scenarios/Data_Baseline.xlsx) — dispatch of the existing plant
     dict(run_name="Baseline"),
 
-    # Examples — uncomment / adapt:
-    # dict(run_name="Baseline_islanded", rfnbo_gamma=0.0),
+    # More examples — uncomment / adapt:
+    # dict(run_name="Skive_islanded", rfnbo_gamma=0.0),
     # dict(run_name="Skive_investment_LP", investment=True, formulation="lp",
-    #      invest_file="inputs/Investment_Skive.xlsx"),
-    # dict(run_name="Skive_investment_yearly", investment=True, formulation="lp",
-    #      invest_file="inputs/Investment_Skive.xlsx",
-    #      data_file="scenarios/Data_YearlyTarget.xlsx", target_period="year"),
+    #      invest_file="templates/Investment_template.xlsx"),   # set Invest=1 + costs in a copy first
+    # dict(run_name="MyHub_greenfield", investment=True, formulation="lp",
+    #      data_file="scenarios/Data_MyHub.xlsx", invest_file="inputs/Investment_MyHub.xlsx",
+    #      target_period="week"),
 ]
 
 PLOT = True                     # figures for each run (results/<run>/plots)

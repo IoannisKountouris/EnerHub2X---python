@@ -14,7 +14,7 @@ import re
 import logging
 logging.getLogger('pyomo').setLevel(logging.CRITICAL)
 
-def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict = None, additional_results: pd.DataFrame = None):
+def export_results(model, cfg: ModelConfig, path: str = None):
     """
     Export GAMS‐style ResultT, ResultF and ResultA tables to Excel,
     plus “ResultTsum”, “ResultFsum” and “ResultAsum” pivoted summaries.
@@ -45,8 +45,6 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
     if cfg.test_mode and path is None:
         # with an explicit path the run folder name already marks test runs
         base = "test_" + base
-    if cfg.strategic:
-        suffix = suffix.replace(".xlsx", "-strategic.xlsx")
 
     # 2) Common time index
     times = list(model.T)
@@ -317,59 +315,32 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
     )
     df_Asum.sort_values(['Result','area'], inplace=True)
 
-    # --- Duals sheet: 1) hourly CO2, 2) weekly methanol duals ---
-    # 1) Hourly CO2 duals
-    co2_rows = []
-    co2_label = cfg.co2_label
-    for (area, energy, t) in model.Balance.index_set():
-        if energy == co2_label and area == 'Skive':
-            if cfg.strategic:
-                dual_val = dual_values[co2_label][t] if co2_label in dual_values and t in dual_values[co2_label] else float("nan")
-            else:
-                con   = model.Balance[area, energy, t]
-                dual_val  = model.dual.get(con, 0.0)
-            co2_rows.append({
-                'Area':   area,
-                'Energy': energy,
-                'Time':   t,
-                'Dual':   dual_val
-            })
-    df_co2 = pd.DataFrame(co2_rows, columns=['Area','Energy','Time','Dual'])
+    # --- Duals: shadow prices ---------------------------------------
+    # 1) Hourly shadow price of every carrier balance (area.fuel columns).
+    #    Sign convention: the objective is maximised (profit, or -cost), so the
+    #    dual of a balance is the marginal value of one more unit at that node.
+    price_cols = {}
+    for (area, energy, t) in model.Balance:
+        price_cols.setdefault(f"{area}.{energy}", {})[str(t)] = model.dual.get(model.Balance[area, energy, t], math.nan)
+    df_prices = pd.DataFrame(price_cols).reindex(time_cols)
+    df_prices.index.name = 'Time'
+    df_prices = df_prices.reset_index()
 
-    # for t in times:
-    #     row = {'Time': str(t)}
-    #     for area in ['Skive']:
-    #         idx = (area, cfg.co2_label, t)
-    #         if idx in model.Balance.index_set():
-    #             dual_val = model.dual.get(model.Balance[idx], 0.0)
-    #         else:
-    #             dual_val = 0.0
-    #         row[f"CO2_{area}"] = dual_val
-    #     co2_rows.append(row)
-    # df_co2 = pd.DataFrame(co2_rows)
-
-
-    # === Export duals for all enforced fuel demands ===
-    if hasattr(model, "TargetDemand") and hasattr(model, "DemandFuel"):
+    # 2) Delivery-target duals (marginal cost of one more unit in each delivery period)
+    dual_rows = []
+    if hasattr(model, "TargetDemand"):
         def sort_key(item):
             step, _ = item
             match = re.search(r'\d+', step)
             return int(match.group()) if match else float('inf')
 
-        dual_rows = []
         for (step, af) in sorted(model.DemandFuel, key=sort_key):
-            if cfg.strategic:
-                dual_val = dual_values[af][step] if af in dual_values and step in dual_values[af] else float("nan")
-            else:
-                constraint = model.TargetDemand[step, af]
-                dual_val = model.dual.get(constraint, float("nan"))  # NaN if no dual
             dual_rows.append({
                 "Step": step,
                 "Area.Fuel": af,
-                "Dual Value": dual_val
+                "Dual Value": model.dual.get(model.TargetDemand[step, af], math.nan),
             })
-
-        df_duals = pd.DataFrame(dual_rows)
+    df_duals = pd.DataFrame(dual_rows, columns=["Step", "Area.Fuel", "Dual Value"])
 
     # ----------------------------------------------------------------
     # --- ResultC (capacity factors) ---------------------------------
@@ -588,12 +559,9 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
                     writer,
                     sheet_name='ResultCsum'
                 )
-                # 9) Duals – hourly and weekly dual values
-                # write hourly CO2 at the top
-                df_co2.to_excel(writer, sheet_name='Duals', index=False, startrow=0, startcol=0)
-
-                df_duals.to_excel(writer, sheet_name='Duals', index=False, startrow=0, startcol=5)
-                    
+                # 9) Duals: hourly shadow prices per area.fuel, and delivery-target duals
+                df_prices.to_excel(writer, sheet_name='Prices', index=False)
+                df_duals.to_excel(writer, sheet_name='Duals', index=False)
 
                 # 10) Objective function decomposition
                 df_decomp.to_excel(writer, sheet_name="ObjDecomp", index=False)
@@ -625,18 +593,6 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
                             'AnnualisedCost (horizon-scaled)': cost,
                         })
                     pd.DataFrame(inv_rows).to_excel(writer, sheet_name='Investment', index=False)
-
-                # 12) Additional results (e.g., strategic supplier results)
-                if additional_results is not None:
-                    for i, df in enumerate(additional_results):
-                        sheet_name = f"AdditionalResults_{i+1}"
-                        df.to_excel(writer, sheet_name=sheet_name, index=True)
-
-                    # # Bold the last row of the first sheet (last iteration - convergence)
-                    # ws = writer.book[f"AdditionalResults_1"]
-                    # last_row = ws.max_row  # includes header, index handled automatically
-                    # for cell in ws[last_row]:
-                    #     cell.font = Font(bold=True)
 
             break
 

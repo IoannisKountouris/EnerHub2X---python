@@ -3,7 +3,6 @@
 import os
 import pandas as pd
 import numpy as np
-from src.model.sensitivities import apply_sensitivity_overrides
 from src.utils.delivery_periods import build_period_map, PERIOD_COUNTS
 
 
@@ -487,8 +486,5 @@ def load_data(cfg):
 
     # Policy constraints (optional 'Policy' sheet)
     data['policy'] = _read_policy_sheet(xls)
-
-    if cfg.sensitivity:
-        tech_df, data = apply_sensitivity_overrides(tech_df, data)
 
     return data, tech_df

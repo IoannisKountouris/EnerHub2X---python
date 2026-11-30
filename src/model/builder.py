@@ -11,19 +11,12 @@ from src.model.constraints import add_constraints
 from src.model.objective import define_objective
 
 
-def build_model(cfg: ModelConfig, final_strategic=False) -> ConcreteModel:
+def build_model(cfg: ModelConfig) -> ConcreteModel:
     """
-    Build and return the Pyomo model based on the provided configuration.
+    Build the Pyomo model of the energy hub described by cfg.data_file.
 
-    Parameters
-    ----------
-    cfg : ModelConfig
-        Configuration object controlling test mode, horizon length, and penalty.
-
-    Returns
-    -------
-    ConcreteModel
-        The constructed and fully specified Pyomo optimization model.
+    Dispatch (fixed capacities) by default; capacity expansion with
+    cfg.investment. See src/config.py for every option.
     """
     # 1) Load raw data
     data, tech_df = load_data(cfg)
@@ -37,50 +30,23 @@ def build_model(cfg: ModelConfig, final_strategic=False) -> ConcreteModel:
 
     print("\nAll data loaded.\n")
 
-    # ------------------------------------------------------------------
-    # Implement strategic fuel market prices
-    if final_strategic:
-        if not cfg.strategic:
-            print("Warning: final_strategic=True but cfg.strategic=False.\n")
-
-        area_import = "DK1"  
-        price_co2_external = cfg.co2_market_price
-
-        if 'price_buy' not in data:
-            data['price_buy'] = {}
-        if 'price_sell' not in data:
-            data['price_sell'] = {}
-        for t in data['T']:
-            key = (area_import, cfg.co2_label, t)
-            data['price_buy'][key] = price_co2_external
-            data['price_sell'][key] = 40.0  # Adjust correspondingly to the demand price curve structure (defined in strategic_loop.py)
-
-    # ------------------------------------------------------------------
-
     # 4) Assemble the model
     model = ConcreteModel()
 
-    #DemandTarget
-    model.Demand_Target = cfg.demand_target
-    if model.Demand_Target:
-        print("Running with a demand target ...\n")
+    if cfg.demand_target:
+        print("Running with demand targets (DemandTarget sheet) ...\n")
+    else:
+        print("Demand targets switched off (demand_target=False) ...\n")
 
-    #Green fuels
-    model.GreenElectricity = cfg.green_electricity
-    if model.GreenElectricity:
-        print("Running with a green electrity from the grid (<20 EUR/MWh) ...\n")
-
-    #Electricity mandate
+    # Hourly grid limits (0 = off)
     model.ElectricityMandate = cfg.electricity_mandate
     if model.ElectricityMandate:
         print(f"Running with an electricity mandate of {model.ElectricityMandate*100}% ...\n")
-
-    #Electricity export limit
     model.ElProdToGrid = cfg.el_prod_to_grid
     if model.ElProdToGrid:
         print(f"Running with grid export to production ratio of {model.ElProdToGrid*100}% ...\n")
 
-    # Investment layer / formulation
+    # Formulation / investment layer
     model.Formulation = cfg.formulation
     if cfg.formulation not in ('milp', 'lp'):
         raise ValueError(f"formulation must be 'milp' or 'lp', got {cfg.formulation!r}")
@@ -94,10 +60,5 @@ def build_model(cfg: ModelConfig, final_strategic=False) -> ConcreteModel:
     define_variables(model)
     add_constraints(model, cfg=cfg)
     define_objective(model, cfg=cfg)
-
-    # print("\n[DEBUG] Builder summary:")
-    # print(f" - Strategic mode: {cfg.strategic}")
-    # print(f" - total time steps: {len(model.T)}")
-    # summary = validate_strategic_model(model)
 
     return model

@@ -171,25 +171,60 @@ def add_invest_constraints(model):
     model.OnCapLB        = Constraint(model.G_inv_uc, model.T, rule=_oncap_lb)
 
 
-def _grid_buy(m, cfg, t):
-    return m.Buy[cfg.grid_area, 'Electricity', t]
+def resolve_policy(model, cfg):
+    """Merge the 'Policy' sheet (model.PolicyData) with cfg overrides.
+
+    cfg/CLI values win when set (not None). Setting cfg.rfnbo_gamma switches
+    Eq. 23 on; cfg.rfnbo_ghg True/False switches Eq. 24 on/off.
+    """
+    sheet = dict(getattr(model, 'PolicyData', {}) or {})
+
+    def pick(name, default):
+        v = getattr(cfg, name, None)
+        if v is not None:
+            return v
+        return sheet.get(name, default)
+
+    gamma_cfg = getattr(cfg, 'rfnbo_gamma', None)
+    if gamma_cfg is not None:
+        gamma = float(gamma_cfg)
+    elif sheet.get('rfnbo_grid_share_active', 0):
+        gamma = float(sheet.get('rfnbo_gamma', 0.0))
+    else:
+        gamma = None
+
+    ghg_cfg = getattr(cfg, 'rfnbo_ghg', None)
+    ghg = bool(ghg_cfg) if ghg_cfg is not None else bool(sheet.get('rfnbo_ghg_active', 0))
+
+    return {
+        'gamma': gamma,
+        'ghg': ghg,
+        'grid_area': pick('grid_area', 'DK1'),
+        'grid_emission_factor': float(pick('grid_emission_factor', 0.0)),
+        'grid_re_share': float(pick('grid_re_share', 0.0)),
+        'h2_ghg_limit': float(pick('h2_ghg_limit', 3.38)),
+        'h2_fuel': pick('h2_fuel', 'H2'),
+    }
 
 
 def add_rfnbo_constraints(model, cfg):
-    """RFNBO / Delegated-Act constraints (paper Eqs. 23–24). Off unless enabled in cfg."""
-    gamma = getattr(cfg, 'rfnbo_gamma', None)
-    ghg = getattr(cfg, 'rfnbo_ghg', False)
+    """RFNBO / Delegated-Act constraints (paper Eqs. 23–24).
+
+    Off unless switched on in the 'Policy' sheet or via cfg / command line.
+    """
+    pol = resolve_policy(model, cfg)
+    gamma, ghg, area = pol['gamma'], pol['ghg'], pol['grid_area']
     if gamma is None and not ghg:
         return
 
-    if (cfg.grid_area, 'Electricity') not in model.buyE:
-        print(f"⚠ RFNBO constraints skipped: no grid electricity purchase at '{cfg.grid_area}'.")
+    if (area, 'Electricity') not in model.buyE:
+        print(f"⚠ RFNBO constraints skipped: no grid electricity purchase at '{area}'.")
         return
 
     # Eq. 23 — annual share of grid electricity (gamma = 0 → islanded hub)
     if gamma is not None:
         def rfnbo_grid_share(m):
-            buy = sum(_grid_buy(m, cfg, t) for t in m.T)
+            buy = sum(m.Buy[area, 'Electricity', t] for t in m.T)
             use = sum(m.Fueluse[g, 'Electricity', t]
                       for (g, f) in m.f_in if f == 'Electricity'
                       for t in m.T)
@@ -201,18 +236,21 @@ def add_rfnbo_constraints(model, cfg):
     # Emissions of grid electricity (non-renewable share only) must stay below
     # h2_ghg_limit × hydrogen produced in that hour by non-storage techs.
     if ghg:
-        h2_techs = [g for (g, f) in model.f_out if f == cfg.h2_fuel and g not in model.G_s]
+        h2 = pol['h2_fuel']
+        h2_techs = [g for (g, f) in model.f_out if f == h2 and g not in model.G_s]
         if not h2_techs:
-            print(f"⚠ RFNBO GHG constraint skipped: no technology produces '{cfg.h2_fuel}'.")
+            print(f"⚠ RFNBO GHG constraint skipped: no technology produces '{h2}'.")
             return
-        coeff = (1.0 - cfg.grid_re_share) * cfg.grid_emission_factor
+        coeff = (1.0 - pol['grid_re_share']) * pol['grid_emission_factor']
+        limit = pol['h2_ghg_limit']
 
         def rfnbo_ghg_rule(m, t):
-            h2 = sum(m.Generation[g, cfg.h2_fuel, t] for g in h2_techs)
-            return coeff * _grid_buy(m, cfg, t) <= cfg.h2_ghg_limit * h2
+            prod = sum(m.Generation[g, h2, t] for g in h2_techs)
+            return coeff * m.Buy[area, 'Electricity', t] <= limit * prod
         model.RFNBO_GHG = Constraint(model.T, rule=rfnbo_ghg_rule)
-        print(f"Running with RFNBO GHG limit {cfg.h2_ghg_limit} tCO2/t{cfg.h2_fuel} "
-              f"(grid factor {cfg.grid_emission_factor} tCO2/MWh, RE share {cfg.grid_re_share}) ...\n")
+        print(f"Running with RFNBO GHG limit {limit} tCO2/t{h2} "
+              f"(grid factor {pol['grid_emission_factor']} tCO2/MWh, "
+              f"RE share {pol['grid_re_share']}) ...\n")
 
 
 # ----------------------------------------------------------------------

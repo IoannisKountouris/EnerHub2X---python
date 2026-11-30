@@ -4,7 +4,7 @@ import os
 import pandas as pd
 import numpy as np
 from src.model.sensitivities import apply_sensitivity_overrides
-from src.utils.assign_hours_to_weeks import build_full_year_week_map
+from src.utils.assign_hours_to_weeks import build_period_map, PERIOD_COUNTS
 
 
 INVEST_COLUMNS = {
@@ -35,13 +35,24 @@ def _attach_invest_data(tech_df, xls, cfg):
     if not getattr(cfg, 'investment', False):
         return tech_df
 
-    if 'InvestData' not in xls.sheet_names:
+    invest_file = getattr(cfg, 'invest_file', None)
+    if invest_file:
+        if not os.path.isfile(invest_file):
+            raise FileNotFoundError(f"Could not find investment workbook: {invest_file}")
+        inv_xls = pd.ExcelFile(invest_file)
+        source = invest_file
+    else:
+        inv_xls = xls
+        source = cfg.data_file
+    if 'InvestData' not in inv_xls.sheet_names:
         raise ValueError(
-            "Investment mode needs an 'InvestData' sheet in the scenario workbook "
-            f"({cfg.data_file}). Columns: tech, " + ", ".join(INVEST_COLUMNS)
+            f"Investment mode needs an 'InvestData' sheet in {source} "
+            "(pass the investment workbook with --invest_file). "
+            "Columns: tech, " + ", ".join(INVEST_COLUMNS)
         )
+    print(f"Investment data: {source}\n")
 
-    inv = xls.parse('InvestData').dropna(how='all')
+    inv = inv_xls.parse('InvestData').dropna(how='all')
     if 'tech' not in inv.columns:
         raise ValueError("'InvestData' sheet must have a 'tech' column.")
     inv = inv.set_index('tech')
@@ -57,6 +68,57 @@ def _attach_invest_data(tech_df, xls, cfg):
             tech_df.loc[common, col] = vals.loc[common].astype(float)
 
     return tech_df
+
+
+POLICY_KEYS = {
+    # key                         default   meaning
+    'rfnbo_grid_share_active':    0,        # 1 = Eq. 23 on
+    'rfnbo_gamma':                0.0,      # Eq. 23: grid purchases <= gamma * electricity use (0 = islanded)
+    'rfnbo_ghg_active':           0,        # 1 = Eq. 24 on
+    'grid_area':                  'DK1',    # area where grid electricity is bought
+    'grid_emission_factor':       0.0,      # tCO2/MWh of grid electricity
+    'grid_re_share':              0.0,      # renewable share of the grid mix, 0..1
+    'h2_ghg_limit':               3.38,     # tCO2/t H2
+    'h2_fuel':                    'H2',     # fuel name of electrolytic hydrogen
+}
+
+
+def _read_policy_sheet(xls):
+    """Read the optional 'Policy' sheet: rows of (Parameter, Value[, Description]).
+
+    Returns a dict with every POLICY_KEYS entry (defaults for missing rows).
+    """
+    policy = dict(POLICY_KEYS)
+    if 'Policy' not in xls.sheet_names:
+        return policy
+    df = xls.parse('Policy', header=None).dropna(how='all')
+    for _, row in df.iterrows():
+        key = str(row.iloc[0]).strip()
+        if key not in POLICY_KEYS or len(row) < 2 or pd.isna(row.iloc[1]):
+            continue
+        default = POLICY_KEYS[key]
+        val = row.iloc[1]
+        policy[key] = str(val).strip() if isinstance(default, str) else float(val)
+    return policy
+
+
+def _check_target_steps(demand_target, period_map, period):
+    """DemandTarget steps must be the labels of the chosen delivery period."""
+    if not demand_target:
+        return
+    expected = set(period_map.values())
+    steps = {step for (step, _) in demand_target}
+    unknown = sorted(steps - expected)
+    missing = sorted(expected - steps)
+    if unknown or missing:
+        raise ValueError(
+            f"DemandTarget sheet does not match target_period='{period}' "
+            f"({PERIOD_COUNTS[period]} periods Target1..Target{PERIOD_COUNTS[period]}): "
+            f"{len(steps)} steps in sheet"
+            + (f", unexpected {unknown[:5]}" if unknown else "")
+            + (f", missing {missing[:5]}" if missing else "")
+            + ". Use --target_period to match the sheet."
+        )
 
 
 def load_data(cfg):
@@ -410,9 +472,15 @@ def load_data(cfg):
         'DemandTarget': demand_target
     }
 
-    #Assign all hours to weeks
-    data['WeekMap'] = build_full_year_week_map(T)
+    # Assign every hour to a delivery period Target1..TargetN
+    # (name 'WeekMap'/'WeekOfT' kept for compatibility; the period is cfg.target_period)
+    period = getattr(cfg, 'target_period', 'week')
+    data['WeekMap'] = build_period_map(T, period)
     data['WeekOfT'] = {t: data['WeekMap'][t] for t in data['T']}
+    _check_target_steps(demand_target, data['WeekMap'], period)
+
+    # Policy constraints (optional 'Policy' sheet)
+    data['policy'] = _read_policy_sheet(xls)
 
     if cfg.sensitivity:
         tech_df, data = apply_sensitivity_overrides(tech_df, data)

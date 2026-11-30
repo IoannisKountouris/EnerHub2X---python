@@ -420,14 +420,16 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
         })
 
     #  b) Fuel sales (“Sell_…”) are revenues → positive
+    #     (cost objective without revenue: reported, but not part of the objective → NaN)
+    sales_in_obj = getattr(model, 'ObjectiveIncludesSales', True)
     for (a, e) in model.saleE:
         tot = sum(
             safe_value(model.price_sale[a, e, t] * model.Sale[a, e, t])
             for t in times
         )
         decomp.append({
-            "Element": f"Sell_{e}",
-            "Contribution": tot
+            "Element": f"Sell_{e}" if sales_in_obj else f"Sell_{e} (not in objective: {tot:,.2f})",
+            "Contribution": tot if sales_in_obj else math.nan
         })
 
     # #  c) Variable O&M on tech→energy
@@ -523,6 +525,25 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
         "Element": "TotalProfit",
         "Contribution": total_profit
     })
+
+    # Cost objective: total cost and levelised cost per demand-target fuel
+    # (all costs allocated to each target fuel; slack penalties excluded)
+    if getattr(model, 'ObjectiveMode', 'profit') == 'cost':
+        total_cost = -sum(e["Contribution"] for e in decomp
+                          if not str(e["Element"]).startswith(("Slack", "TotalProfit"))
+                          and not math.isnan(e["Contribution"]))
+        decomp.append({"Element": "TotalCost (excl. slack penalties)", "Contribution": total_cost})
+        for af in sorted({af for (_, af) in model.DemandFuel}):
+            fuel = af.split('.', 1)[1]
+            produced = sum(
+                safe_value(model.Generation[g, fuel, t])
+                for (g, f) in model.f_out if f == fuel and g not in model.G_s
+                for t in times
+            )
+            decomp.append({
+                "Element": f"LevelisedCost {af} (cost / {produced:,.2f} produced)",
+                "Contribution": total_cost / produced if produced > 0 else math.nan
+            })
 
     df_decomp = pd.DataFrame(decomp)
 

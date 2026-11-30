@@ -76,9 +76,19 @@ def slice_time_series(data, n_hours):
     # 5) Override the time‐set itself
     data['T'] = T_short
 
-    # 6) Trim DemandTarget to only include active steps (Target1, Target2, ..., TargetN)
-    num_weeks = (len(T_short) + 167) // 168  # ceiling division to cover partial weeks
-    active_steps = {f"Target{i+1}" for i in range(num_weeks)}
+    # 6) Trim DemandTarget to the delivery periods touched by the shortened horizon
+    #    (a partially covered period keeps its full target)
+    active_steps = {data['WeekMap'][t] for t in T_short}
+    covered = {}
+    for t in T_short:
+        covered[data['WeekMap'][t]] = covered.get(data['WeekMap'][t], 0) + 1
+    total = {}
+    for t, step in data['WeekMap'].items():
+        total[step] = total.get(step, 0) + 1
+    partial = sorted(s for s in active_steps if covered[s] < total[s])
+    if partial:
+        print(f"⚠ Test horizon covers delivery period(s) {partial} only partly; "
+              "their full targets still apply.")
 
     data['DemandTarget'] = {
                 (step, af): val

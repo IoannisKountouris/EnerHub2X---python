@@ -35,7 +35,12 @@ def parse_args():
     p.add_argument('--co2_market_price', type=float, help="CO2 market price when strategic config is on")
 
     # Investment layer
-    p.add_argument('--investment', action='store_true', help="endogenous capacity expansion (needs an 'InvestData' sheet)")
+    p.add_argument('--investment', action='store_true', help="endogenous capacity expansion (needs InvestData, see --invest_file)")
+    p.add_argument('--invest_file', type=str, help="investment workbook with an 'InvestData' sheet (technology costs)")
+    p.add_argument('--objective', choices=['auto', 'profit', 'cost'], help="auto = cost with --investment, else profit")
+    p.add_argument('--cost_with_revenue', action='store_true', help="cost objective: subtract sales revenue")
+    p.add_argument('--target_period', choices=['hour', 'day', 'week', 'month', 'year'],
+                   help="delivery period of the DemandTarget sheet (default week)")
     p.add_argument('--formulation', choices=['milp', 'lp'], help="milp = unit commitment; lp = continuous operation")
     p.add_argument('--duals_free_capacity', action='store_true', help="LP re-solve for duals with capacities free (long-run prices)")
     p.add_argument('--storage_cycle_cost', type=float, help="EUR per unit charged/discharged for storage without a charge binary")
@@ -175,6 +180,8 @@ def run_model(cfg, max_iter=30, scenario_name=None):
     # Now you know you have a valid solution
     mip_obj = value(model.Obj)
     print(f"✔ MIP objective (total cost) = {mip_obj:,.2f}")
+    if getattr(model, 'ObjectiveMode', 'profit') == 'cost':
+        print(f"  (cost objective: total cost = {-mip_obj:,.2f})")
 
     print("\nChecking constraint violations after MIP solve...")
     detect_max_constraint_violation(model, threshold=1e-4, top_n=10)
@@ -301,6 +308,10 @@ def config_from_args(args, data_file=None):
         'strategic':            args.strategic,
         'co2_market_price':     args.co2_market_price,
         'investment':           args.investment,
+        'invest_file':          args.invest_file,
+        'objective':            args.objective,
+        'cost_with_revenue':    args.cost_with_revenue or None,
+        'target_period':        args.target_period,
         'formulation':          args.formulation,
         'fix_capacity_for_duals': False if args.duals_free_capacity else None,
         'storage_cycle_cost':   args.storage_cycle_cost,

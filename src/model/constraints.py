@@ -309,13 +309,24 @@ def restrict_grid_export(m, t):
     return grid_sale <= m.ElProdToGrid * total_generation
 
 # 14) Weekly demand
+def _hours_by_step(m):
+    """{delivery step: [hours in model order]}, cached on the model."""
+    if not hasattr(m, '_hours_by_step_cache'):
+        cache = {}
+        for t in m.T:
+            cache.setdefault(m.WeekOfT[t], []).append(t)
+        m._hours_by_step_cache = cache
+    return m._hours_by_step_cache
+
+
 def target_demand_rule(m, step, area_fuel):
     area, fuel = area_fuel.split('.')
+    hours = _hours_by_step(m).get(step, [])
     total = sum(
         m.Generation[g, fuel, t]
         for g in m.G
-        for t in m.T
-        if (g, fuel) in m.f_out and m.WeekOfT[t] == step
+        for t in hours
+        if (g, fuel) in m.f_out
     )
     return total + m.SlackTarget[step, area_fuel] >= m.DemandTarget[step, area_fuel]
 

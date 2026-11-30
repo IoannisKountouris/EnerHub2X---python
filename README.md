@@ -151,15 +151,44 @@ Optional flags allow:
 
 With `--investment`, capacities of selected technologies become decision variables
 (generation expansion), following Kountouris et al., *Applied Energy* 397 (2025) 126168, Sec. 2.
-The objective becomes operating profit minus annualised CAPEX and fixed O&M of new capacity.
 Without the flag the model is the dispatch model, unchanged.
 
 ```
-python model_run.py --investment                     # MILP: unit commitment kept
-python model_run.py --investment --formulation lp    # LP: continuous operation (faster)
+python model_run.py --investment --invest_file templates/Investment_template.xlsx                     # MILP
+python model_run.py --investment --invest_file templates/Investment_template.xlsx --formulation lp    # LP (faster)
 ```
 
-The scenario workbook needs an `InvestData` sheet, one row per technology that may expand:
+### Objective
+
+| `--objective` | Objective |
+|---|---|
+| `profit` | Maximise sales revenue − costs (dispatch default) |
+| `cost` | Minimise total cost of meeting the demand targets (paper Eq. 1): annualised CAPEX + fixed O&M + fuel purchases + variable O&M + start-ups. Sales revenue is left out unless `--cost_with_revenue` |
+| `auto` (default) | `cost` with `--investment`, otherwise `profit` |
+
+The cost objective is solved as maximise(−cost), so shadow prices keep the same sign convention as the profit model.
+In cost mode the `ObjDecomp` sheet adds `TotalCost` and a levelised cost per demand-target fuel
+(total cost / production; only **new** capacity carries CAPEX — existing assets are treated as sunk).
+
+### Demand delivery contract
+
+The `DemandTarget` sheet holds the contracted volume per delivery period (`Target1`…`TargetN`, paper Eq. 22).
+Choose the period with `--target_period`; the number of rows must match:
+
+| `--target_period` | Rows |
+|---|---|
+| `hour` | 8760 |
+| `day` | 365 |
+| `week` (default) | 52 |
+| `month` | 12 (calendar months) |
+| `year` | 1 |
+
+### Investment data (separate workbook)
+
+Technology investment data lives in its own workbook (`--invest_file`), so any operation scenario can be combined
+with any cost set. Template: [`templates/Investment_template.xlsx`](templates/Investment_template.xlsx).
+Without `--invest_file`, an `InvestData` sheet in the scenario workbook is used instead.
+The `InvestData` sheet has one row per technology:
 
 | Column | Meaning |
 |---|---|
@@ -181,12 +210,15 @@ Notes:
 - `--formulation lp` drops unit commitment (minimum load, ramping, start-ups) and storage binaries for all technologies.
 - Duals are computed with the invested capacities fixed (short-run prices). Use `--duals_free_capacity` for long-run prices.
 - The strategic CO₂ loop does not support `--investment` yet.
-- The model maximises profit. If electricity can be sold to the grid, merchant generation may expand up to
-  `MaxCapacity`; limit it with `MaxCapacity` or `--el_prod_to_grid`.
+- With `--objective profit` and grid sales allowed, merchant generation may expand up to `MaxCapacity`;
+  the cost objective (default with `--investment`) does not have this behaviour.
 
 ## RFNBO policy constraints (optional)
 
-Off by default. Paper Eqs. 23–24:
+Paper Eqs. 23–24. The settings belong to the operation data: a `Policy` sheet in the scenario workbook
+(template: [`templates/Policy_template.xlsx`](templates/Policy_template.xlsx) — copy the sheet into the scenario file in Excel).
+Both constraints are off unless switched on there (`rfnbo_grid_share_active`, `rfnbo_ghg_active` = 1) or on the
+command line. Command-line values override the sheet:
 
 ```
 python model_run.py --rfnbo_gamma 0                  # islanded: no grid electricity (Eq. 23)
@@ -194,7 +226,18 @@ python model_run.py --rfnbo_gamma 0.3                # grid purchases ≤ 30 % o
 python model_run.py --rfnbo_ghg --grid_emission_factor 0.15 --grid_re_share 0.77 --h2_ghg_limit 3.38
 ```
 
-`--rfnbo_ghg` caps, every hour, the emissions of the non-renewable share of grid electricity at
+| `Policy` sheet parameter | Meaning (default) |
+|---|---|
+| `rfnbo_grid_share_active` | 1 = Eq. 23 on (0) |
+| `rfnbo_gamma` | Eq. 23: annual grid purchases ≤ γ × electricity use; 0 = islanded (0) |
+| `rfnbo_ghg_active` | 1 = Eq. 24 on (0) |
+| `grid_area` | Area where grid electricity is bought (DK1) |
+| `grid_emission_factor` | tCO₂/MWh of grid electricity (0) |
+| `grid_re_share` | Renewable share of the grid mix, 0..1 (0) |
+| `h2_ghg_limit` | tCO₂ per t H₂ (3.38) |
+| `h2_fuel` | Fuel name of electrolytic hydrogen (H2) |
+
+Eq. 24 caps, every hour, the emissions of the non-renewable share of grid electricity at
 `h2_ghg_limit` (tCO₂/t H₂) times the hydrogen produced in that hour (Eq. 24). All grid electricity is
 attributed to hydrogen, as in the paper. PPAs and the exclusion of non-renewable H₂ from the target are not modelled yet.
 

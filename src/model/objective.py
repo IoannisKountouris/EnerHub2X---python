@@ -38,7 +38,23 @@ def define_objective(m, cfg: ModelConfig):
         + sum(m.SlackTarget[s, f] for (s, f) in m.DemandFuel)
     )
 
-    total_profit_expr = sale_rev -imp_cost - var_om - startup - penalty * slack_sum
+    # Objective mode:
+    #   'profit' — maximise sales revenue minus costs (the dispatch model).
+    #   'cost'   — minimise the total cost of meeting the demand targets (paper Eq. 1).
+    #              Sales revenue is left out unless cfg.cost_with_revenue.
+    #              Written as maximise(-cost) so dual signs (prices) keep the same
+    #              convention as the profit model.
+    mode = cfg.objective_mode() if hasattr(cfg, 'objective_mode') else 'profit'
+    if mode not in ('profit', 'cost'):
+        raise ValueError(f"objective must be 'profit', 'cost' or 'auto', got {cfg.objective!r}")
+    m.ObjectiveMode = mode
+    include_sales = mode == 'profit' or getattr(cfg, 'cost_with_revenue', False)
+    m.ObjectiveIncludesSales = include_sales
+
+    if include_sales:
+        total_profit_expr = sale_rev -imp_cost - var_om - startup - penalty * slack_sum
+    else:
+        total_profit_expr = -imp_cost - var_om - startup - penalty * slack_sum
 
     # f) Investment layer: annualised CAPEX + fixed O&M of new capacity, and a small
     #    cycling cost for storage modelled without a charge binary. Neither term

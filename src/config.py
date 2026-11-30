@@ -20,25 +20,47 @@ class ModelConfig:
     co2_market_price:       float   = 150.0     # CO2 market price in strategic model
 
     # ------------------------------------------------------------------
+    # Demand delivery contract (DemandTarget sheet: Target1..TargetN)
+    # ------------------------------------------------------------------
+    target_period:          str     = 'week'    # 'hour' | 'day' | 'week' | 'month' | 'year'; N must match the sheet
+
+    # ------------------------------------------------------------------
+    # Objective
+    #   'profit': maximise sales revenue - costs (dispatch default)
+    #   'cost'  : minimise total cost to meet the demand targets (paper Eq. 1)
+    #   'auto'  : 'cost' with --investment, otherwise 'profit'
+    # ------------------------------------------------------------------
+    objective:              str     = 'auto'
+    cost_with_revenue:      bool    = False     # cost mode: subtract sales revenue from cost
+
+    # ------------------------------------------------------------------
     # Investment (generation expansion) layer — off by default.
-    # Requires an 'InvestData' sheet in the scenario workbook.
+    # Data: 'InvestData' sheet in invest_file (or in the scenario workbook).
     # ------------------------------------------------------------------
     investment:             bool    = False     # endogenous capacity expansion for techs with Invest=1
+    invest_file:            str     = None      # separate investment workbook (technology costs only)
     formulation:            str     = 'milp'    # 'milp' = unit commitment (binaries); 'lp' = continuous operation (paper's LP variant)
     fix_capacity_for_duals: bool    = True      # LP re-solve for duals with capacities fixed (short-run prices)
     storage_cycle_cost:     float   = 0.01      # €/unit charged and discharged, for invested storage without a charge binary
     hours_per_year:         int     = 8760      # scales annualised investment costs to the modelled horizon
 
     # ------------------------------------------------------------------
-    # RFNBO / Delegated-Act policy constraints — off by default.
+    # RFNBO / Delegated-Act policy constraints.
+    # Values come from the 'Policy' sheet of the scenario workbook; any value
+    # set here or on the command line overrides the sheet. None = not set.
     # ------------------------------------------------------------------
-    rfnbo_gamma:            float   = None      # Eq. 23: annual grid purchases <= gamma * electricity use (0 = islanded); None = off
-    rfnbo_ghg:              bool    = False     # Eq. 24: hourly GHG intensity cap on H2 from grid electricity
-    grid_area:              str     = 'DK1'     # area where grid electricity is bought
-    grid_emission_factor:   float   = 0.0       # tCO2 per MWh of grid electricity
-    grid_re_share:          float   = 0.0       # renewable share of the grid mix (RED Art. 27(3)), 0..1
-    h2_ghg_limit:           float   = 3.38      # tCO2 per t H2 allowed (Delegated Act, 70 % saving)
-    h2_fuel:                str     = 'H2'      # fuel name of electrolytic hydrogen
+    rfnbo_gamma:            float   = None      # Eq. 23: annual grid purchases <= gamma * electricity use (0 = islanded); setting it activates Eq. 23
+    rfnbo_ghg:              bool    = None      # Eq. 24: hourly GHG intensity cap on H2 from grid electricity
+    grid_area:              str     = None      # area where grid electricity is bought (default DK1)
+    grid_emission_factor:   float   = None      # tCO2 per MWh of grid electricity (default 0)
+    grid_re_share:          float   = None      # renewable share of the grid mix (RED Art. 27(3)), 0..1 (default 0)
+    h2_ghg_limit:           float   = None      # tCO2 per t H2 allowed (default 3.38, Delegated Act 70 % saving)
+    h2_fuel:                str     = None      # fuel name of electrolytic hydrogen (default H2)
+
+    def objective_mode(self) -> str:
+        if self.objective == 'auto':
+            return 'cost' if self.investment else 'profit'
+        return self.objective
 
     @property
     def data_dir(self) -> str:

@@ -46,3 +46,6 @@ src/utils/results_analysis.ipynb
 
 # Notes
 Notes.txt
+# Input templates
+!templates/
+!templates/*.xlsx

@@ -78,6 +78,9 @@ def define_params(model, data, tech_df, cfg=None):
 
     model.WeekOfT = Param(model.T, initialize=data['WeekOfT'], within=model.Weeks)
 
+    # Policy-sheet values (RFNBO constraints are resolved against cfg in constraints)
+    model.PolicyData = data.get('policy', {})
+
     # Investment layer (empty G_inv outside investment mode)
     define_invest_params(model, data, tech_df, cfg)
 

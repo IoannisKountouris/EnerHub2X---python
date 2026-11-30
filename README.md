@@ -124,6 +124,18 @@ Install Python dependencies using:
 
 pip install -r requirements.txt
 
+## Running the model from main.py (recommended)
+
+Edit the `SETTINGS` block (shared by all runs) and the `RUNS` list (one entry per case, only the settings
+that differ) in `main.py`, then:
+
+```
+python main.py
+```
+
+Each run writes to `results/<run_name>/`; with several runs a comparison set of figures is written to
+`results/comparison/`. Option names are the fields of `src/config.py`.
+
 ## Running the model (via terminal)
 
 ### Single-scenario run (default)

@@ -32,7 +32,7 @@ Specifically, the model can:
 ## Model Scope and Assumptions
 
 - Hourly time resolution (typically one full year)
-- Fixed or exogenously defined capacities (no endogenous expansion by default)
+- Fixed or exogenously defined capacities by default; optional endogenous capacity expansion (see [Investment layer](#investment-layer-optional))
 - Centralised optimisation of a single energy hub
 - Perfect foresight over the modelled time horizon
 - Linear and mixed‑integer linear constraints
@@ -146,6 +146,57 @@ Optional flags allow:
 - Electricity import/export mandates
 - Sensitivity case execution
 - Running multiple scenarios by iterating over all Excel files in the `scenarios/` folder
+
+## Investment layer (optional)
+
+With `--investment`, capacities of selected technologies become decision variables
+(generation expansion), following Kountouris et al., *Applied Energy* 397 (2025) 126168, Sec. 2.
+The objective becomes operating profit minus annualised CAPEX and fixed O&M of new capacity.
+Without the flag the model is the dispatch model, unchanged.
+
+```
+python model_run.py --investment                     # MILP: unit commitment kept
+python model_run.py --investment --formulation lp    # LP: continuous operation (faster)
+```
+
+The scenario workbook needs an `InvestData` sheet, one row per technology that may expand:
+
+| Column | Meaning |
+|---|---|
+| `tech` | Technology name (as in `TechsIncluded`) |
+| `Invest` | 1 = capacity is a decision variable |
+| `MaxCapacity` | Total capacity limit (existing + new), Techdata output units; storage: volume. **Required** for unit-commitment techs (it is the big-M) |
+| `CapexCapacity` | € per unit of output capacity (storage: € per unit of power) |
+| `CapexVolume` | € per unit of storage volume |
+| `FixedOM` | Fixed O&M as a fraction of CAPEX per year (0.02 = 2 %) |
+| `Lifetime` | Years |
+| `WACC` | Discount rate as a fraction (0.07 = 7 %) |
+| `StorageRatio` | K: storage volume = K × power (hours). Default 1, which is how existing storage is modelled |
+| `IsStorage` | 1 = storage technology that has no existing volume |
+
+Notes:
+- Annualised costs are scaled by `hours modelled / 8760`, so `--test` runs invest consistently.
+- `Online × capacity` is linearised exactly (McCormick, M = `MaxCapacity`). Invested storage has no charge binary;
+  a small cycling cost (`--storage_cycle_cost`, default 0.01 €/unit) prevents simultaneous charge and discharge.
+- `--formulation lp` drops unit commitment (minimum load, ramping, start-ups) and storage binaries for all technologies.
+- Duals are computed with the invested capacities fixed (short-run prices). Use `--duals_free_capacity` for long-run prices.
+- The strategic CO₂ loop does not support `--investment` yet.
+- The model maximises profit. If electricity can be sold to the grid, merchant generation may expand up to
+  `MaxCapacity`; limit it with `MaxCapacity` or `--el_prod_to_grid`.
+
+## RFNBO policy constraints (optional)
+
+Off by default. Paper Eqs. 23–24:
+
+```
+python model_run.py --rfnbo_gamma 0                  # islanded: no grid electricity (Eq. 23)
+python model_run.py --rfnbo_gamma 0.3                # grid purchases ≤ 30 % of electricity use over the year
+python model_run.py --rfnbo_ghg --grid_emission_factor 0.15 --grid_re_share 0.77 --h2_ghg_limit 3.38
+```
+
+`--rfnbo_ghg` caps, every hour, the emissions of the non-renewable share of grid electricity at
+`h2_ghg_limit` (tCO₂/t H₂) times the hydrogen produced in that hour (Eq. 24). All grid electricity is
+attributed to hydrogen, as in the paper. PPAs and the exclusion of non-renewable H₂ from the target are not modelled yet.
 
 ## Input Data
 

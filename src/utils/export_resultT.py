@@ -5,6 +5,7 @@ import pandas as pd
 from pyomo.environ import value
 from pathlib import Path
 from src.config import ModelConfig
+from src.model.investment import cap_out, investment_cost_expr, storage_cycle_cost_expr
 from collections import defaultdict
 from openpyxl.styles import Font
 import re
@@ -373,7 +374,7 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
     # ----------------------------------------------------------------
     C_rows = []
     for tech,fuel in model.TechToEnergy:
-        cap = safe_value(model.original_capacity[tech])
+        cap = safe_value(cap_out(model, tech))
         row = {'Result': 'CapacityFactor', 'tech': tech}
         for t in times:
             gen= safe_value(model.Generation[tech, fuel, t])
@@ -385,7 +386,7 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
     summary_cf = []
     summary_flh = []
     for tech,fuel in model.TechToEnergy:
-        cap = safe_value(model.original_capacity[tech])
+        cap = safe_value(cap_out(model, tech))
         total_gen = sum(
             safe_value(model.Generation[tech, fuel, t]) 
             for t in times
@@ -502,6 +503,20 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
             "Contribution": - penalty * slack_val
         })
 
+    # Investment layer (investment mode / LP storage only)
+    inv_expr = investment_cost_expr(model)
+    if inv_expr is not None:
+        for g in model.G_inv:
+            k = model.StorageRatio[g] if g in model.G_s else None
+            per_unit = (model.InvCostVol[g] + model.InvCostCap[g] / k) if k else model.InvCostCap[g]
+            decomp.append({
+                "Element": f"Investment {g}",
+                "Contribution": - safe_value(per_unit * model.CapNew[g])
+            })
+    cyc_expr = storage_cycle_cost_expr(model, cfg)
+    if cyc_expr is not None:
+        decomp.append({"Element": "Storage cycling", "Contribution": - safe_value(cyc_expr)})
+
     # Add TotalCost as the sum of all contributions
     total_profit = sum(entry["Contribution"] for entry in decomp if not math.isnan(entry["Contribution"]))
     decomp.append({
@@ -560,7 +575,31 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
                 # 10) Objective function decomposition
                 df_decomp.to_excel(writer, sheet_name="ObjDecomp", index=False)
 
-                # 11) Additional results (e.g., strategic supplier results)
+                # 11) Investment results (investment mode only)
+                if hasattr(model, 'CapNew'):
+                    inv_rows = []
+                    for g in model.G_inv:
+                        existing = safe_value(model.original_capacity[g])
+                        new = safe_value(model.CapNew[g])
+                        is_sto = g in model.G_s
+                        k = safe_value(model.StorageRatio[g]) if is_sto else None
+                        if is_sto:
+                            cost = (safe_value(model.InvCostVol[g]) + safe_value(model.InvCostCap[g]) / k) * new
+                        else:
+                            cost = safe_value(model.InvCostCap[g]) * new
+                        inv_rows.append({
+                            'tech': g,
+                            'Storage': is_sto,
+                            'Existing': existing,
+                            'New': new,
+                            'Total': existing + new,
+                            'MaxCapacity': safe_value(model.MaxCapacity[g]),
+                            'NewPower (storage: New/K)': new / k if is_sto else new,
+                            'AnnualisedCost (horizon-scaled)': cost,
+                        })
+                    pd.DataFrame(inv_rows).to_excel(writer, sheet_name='Investment', index=False)
+
+                # 12) Additional results (e.g., strategic supplier results)
                 if additional_results is not None:
                     for i, df in enumerate(additional_results):
                         sheet_name = f"AdditionalResults_{i+1}"

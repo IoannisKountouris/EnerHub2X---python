@@ -2,6 +2,7 @@
 
 from pyomo.environ import Constraint, Objective, maximize, value
 from src.config import ModelConfig
+from src.model.investment import investment_cost_expr, storage_cycle_cost_expr
 
 def define_objective(m, cfg: ModelConfig):
     # ProfitDefinition handled in a constraint
@@ -38,6 +39,16 @@ def define_objective(m, cfg: ModelConfig):
     )
 
     total_profit_expr = sale_rev -imp_cost - var_om - startup - penalty * slack_sum
+
+    # f) Investment layer: annualised CAPEX + fixed O&M of new capacity, and a small
+    #    cycling cost for storage modelled without a charge binary. Neither term
+    #    exists in the dispatch model, so its objective is unchanged.
+    invest_cost = investment_cost_expr(m)
+    if invest_cost is not None:
+        total_profit_expr = total_profit_expr - invest_cost
+    cycle_cost = storage_cycle_cost_expr(m, cfg)
+    if cycle_cost is not None:
+        total_profit_expr = total_profit_expr - cycle_cost
 
     m.Obj = Objective(expr=total_profit_expr, sense=maximize)
 

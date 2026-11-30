@@ -34,6 +34,20 @@ def parse_args():
     p.add_argument('--strategic', action='store_true', help="Run strategic Cournot loop for CO2")
     p.add_argument('--co2_market_price', type=float, help="CO2 market price when strategic config is on")
 
+    # Investment layer
+    p.add_argument('--investment', action='store_true', help="endogenous capacity expansion (needs an 'InvestData' sheet)")
+    p.add_argument('--formulation', choices=['milp', 'lp'], help="milp = unit commitment; lp = continuous operation")
+    p.add_argument('--duals_free_capacity', action='store_true', help="LP re-solve for duals with capacities free (long-run prices)")
+    p.add_argument('--storage_cycle_cost', type=float, help="EUR per unit charged/discharged for storage without a charge binary")
+
+    # RFNBO / Delegated-Act constraints
+    p.add_argument('--rfnbo_gamma', type=float, help="Eq. 23: annual grid purchase <= gamma * electricity use (0 = islanded)")
+    p.add_argument('--rfnbo_ghg', action='store_true', help="Eq. 24: hourly GHG intensity cap on hydrogen")
+    p.add_argument('--grid_area', type=str, help="area where grid electricity is bought (default DK1)")
+    p.add_argument('--grid_emission_factor', type=float, help="tCO2/MWh of grid electricity")
+    p.add_argument('--grid_re_share', type=float, help="renewable share of the grid mix, 0..1")
+    p.add_argument('--h2_ghg_limit', type=float, help="tCO2 per t H2 allowed (default 3.38)")
+
     return p.parse_args()
 
 def run_model(cfg, max_iter=30, scenario_name=None):
@@ -54,6 +68,9 @@ def run_model(cfg, max_iter=30, scenario_name=None):
     # ------------------------------
     # Strategic run
     # ------------------------------
+    if cfg.strategic and cfg.investment:
+        raise ValueError("The strategic CO2 loop does not support --investment yet; run them separately.")
+
     if cfg.strategic:
         from src.strategic.strategic_loop import run_co2_market_equilibrium
         final_strategic_model, dual_values, results_summary = run_co2_market_equilibrium(cfg, max_iter=max_iter)
@@ -162,6 +179,16 @@ def run_model(cfg, max_iter=30, scenario_name=None):
     print("\nChecking constraint violations after MIP solve...")
     detect_max_constraint_violation(model, threshold=1e-4, top_n=10)
 
+    if hasattr(model, 'CapNew'):
+        print("\nInvested capacity (new, output units; storage: volume):")
+        for g in model.G_inv:
+            print(f"  {g:25s} existing {value(model.original_capacity[g]):12.4f}"
+                  f"   new {value(model.CapNew[g]):12.4f}")
+        if cfg.fix_capacity_for_duals:
+            print("Fixing invested capacities for the dual re-solve (short-run prices).")
+            for g in model.G_inv:
+                model.CapNew[g].fix(value(model.CapNew[g]))
+
     # After solving the MIP, but before fixing binaries:
     for v in model.component_data_objects(Var, descend_into=True):
         if v.domain is Binary and v.value is not None:
@@ -259,9 +286,35 @@ def run_model(cfg, max_iter=30, scenario_name=None):
 
     return model
 
+def config_from_args(args, data_file=None):
+    """Build a ModelConfig; CLI values override the defaults only when given."""
+    overrides = {
+        'test_mode':            args.test,
+        'n_test':               args.n_test,
+        'penalty':              args.penalty,
+        'demand_target':        args.demand_target,
+        'sensitivity':          args.sensitivity,
+        'green_electricity':    args.green_electricity,
+        'electricity_mandate':  args.electricity_mandate,
+        'el_prod_to_grid':      args.el_prod_to_grid,
+        'data_file':            data_file or args.data_file,
+        'strategic':            args.strategic,
+        'co2_market_price':     args.co2_market_price,
+        'investment':           args.investment,
+        'formulation':          args.formulation,
+        'fix_capacity_for_duals': False if args.duals_free_capacity else None,
+        'storage_cycle_cost':   args.storage_cycle_cost,
+        'rfnbo_gamma':          args.rfnbo_gamma,
+        'rfnbo_ghg':            args.rfnbo_ghg or None,
+        'grid_area':            args.grid_area,
+        'grid_emission_factor': args.grid_emission_factor,
+        'grid_re_share':        args.grid_re_share,
+        'h2_ghg_limit':         args.h2_ghg_limit,
+    }
+    return ModelConfig(**{k: v for k, v in overrides.items() if v is not None})
+
 def main():
     args = parse_args()
-    defaults = ModelConfig()
 
     if args.multiple_scenarios:
         folder = Path("scenarios/")
@@ -269,35 +322,11 @@ def main():
 
         for file in files:
             print(f"\n=== Running scenario: {file.name} ===\n")
-            cfg = ModelConfig(
-                data_file=str(file),
-                test_mode=args.test,
-                n_test=args.n_test if args.n_test is not None else defaults.n_test,
-                penalty=args.penalty if args.penalty is not None else defaults.penalty,
-                demand_target=args.demand_target if args.demand_target is not None else defaults.demand_target,
-                sensitivity=args.sensitivity if args.sensitivity is not None else defaults.sensitivity,
-                green_electricity=args.green_electricity if args.green_electricity is not None else defaults.green_electricity,
-                electricity_mandate=args.electricity_mandate if args.electricity_mandate is not None else defaults.electricity_mandate,
-                el_prod_to_grid=args.el_prod_to_grid if args.el_prod_to_grid is not None else defaults.el_prod_to_grid,
-                strategic=args.strategic if args.strategic is not None else defaults.strategic,
-                co2_market_price=args.co2_market_price if args.co2_market_price is not None else defaults.co2_market_price,
-            )
+            cfg = config_from_args(args, data_file=str(file))
             run_model(cfg, scenario_name = file.stem.removeprefix("Data_"))
 
     else:
-        cfg = ModelConfig(
-            test_mode=args.test,
-            n_test=args.n_test if args.n_test is not None else defaults.n_test,
-            penalty=args.penalty if args.penalty is not None else defaults.penalty,
-            demand_target=args.demand_target if args.demand_target is not None else defaults.demand_target,
-            sensitivity=args.sensitivity if args.sensitivity is not None else defaults.sensitivity,
-            green_electricity=args.green_electricity if args.green_electricity is not None else defaults.green_electricity,
-            electricity_mandate=args.electricity_mandate if args.electricity_mandate is not None else defaults.electricity_mandate,
-            el_prod_to_grid=args.el_prod_to_grid if args.el_prod_to_grid is not None else defaults.el_prod_to_grid,
-            data_file=args.data_file or defaults.data_file,
-            strategic=args.strategic if args.strategic is not None else defaults.strategic,
-            co2_market_price=args.co2_market_price if args.co2_market_price is not None else defaults.co2_market_price,
-        )
+        cfg = config_from_args(args)
 
         scenario_path = Path(cfg.data_file)
         scenario_name = scenario_path.stem.removeprefix("Data_")

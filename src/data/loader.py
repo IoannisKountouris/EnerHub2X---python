@@ -94,7 +94,13 @@ def _read_policy_sheet(xls):
     df = xls.parse('Policy', header=None).dropna(how='all')
     for _, row in df.iterrows():
         key = str(row.iloc[0]).strip()
-        if key not in POLICY_KEYS or len(row) < 2 or pd.isna(row.iloc[1]):
+        if len(row) < 2 or pd.isna(row.iloc[1]):
+            continue
+        # Emission factors of purchased fuels, e.g. 'emission_factor_NatGas' (tCO2/unit)
+        if key.startswith('emission_factor_'):
+            policy[key] = float(row.iloc[1])
+            continue
+        if key not in POLICY_KEYS:
             continue
         default = POLICY_KEYS[key]
         val = row.iloc[1]

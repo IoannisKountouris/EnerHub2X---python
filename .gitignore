@@ -32,8 +32,9 @@ model_iis.ilp
 results/*
 
 # Allow only specific files
-!results/Results_Baseline.xlsx
-!results/Inputs_Baseline.xlsx
+!results/Baseline/
+!results/Baseline/Results.xlsx
+!results/Baseline/Inputs.xlsx
 
 # Keep folder visible even if files are removed
 !results/.gitkeep

@@ -6,6 +6,7 @@ from pyomo.environ import value
 from pathlib import Path
 from src.config import ModelConfig
 from src.model.investment import cap_out, investment_cost_expr, storage_cycle_cost_expr
+from src.utils.export_kpis import build_kpi_frames
 from collections import defaultdict
 from openpyxl.styles import Font
 import re
@@ -41,7 +42,8 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
     default.parent.mkdir(parents=True, exist_ok=True)
 
     base, suffix, folder = default.stem, default.suffix, default.parent
-    if cfg.test_mode:
+    if cfg.test_mode and path is None:
+        # with an explicit path the run folder name already marks test runs
         base = "test_" + base
     if cfg.strategic:
         suffix = suffix.replace(".xlsx", "-strategic.xlsx")
@@ -595,6 +597,10 @@ def export_results(model, cfg: ModelConfig, path: str = None, dual_values: dict 
 
                 # 10) Objective function decomposition
                 df_decomp.to_excel(writer, sheet_name="ObjDecomp", index=False)
+
+                # 10b) KPI tables for plotting / comparison (plot_results.py)
+                for sheet, df_kpi in build_kpi_frames(model, cfg, run_name=default.parent.name).items():
+                    df_kpi.to_excel(writer, sheet_name=sheet, index=False)
 
                 # 11) Investment results (investment mode only)
                 if hasattr(model, 'CapNew'):

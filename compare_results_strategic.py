@@ -5,11 +5,11 @@ from openpyxl import load_workbook
 # === CONFIGURATION ===
 output_path = Path("Scenario_Analysis.xlsx")
 scenario_files = {
-    "Baseline":       "results/test_Results_Baseline-strategic.xlsx",
-    "NoStorageCO2":   "results/test_Results_NoStorageCO2-strategic.xlsx",
-    "NoStorageALL":   "results/test_Results_NoStorageALL-strategic.xlsx",
-    "H2Sales":        "results/test_Results_H2Sales-strategic.xlsx",
-    "CO2Abundance":   "results/test_Results_CO2Abundance-strategic.xlsx"
+    "Baseline":       "results/Baseline_strategic_test168/Results.xlsx",
+    "NoStorageCO2":   "results/NoStorageCO2_strategic_test168/Results.xlsx",
+    "NoStorageALL":   "results/NoStorageALL_strategic_test168/Results.xlsx",
+    "H2Sales":        "results/H2Sales_strategic_test168/Results.xlsx",
+    "CO2Abundance":   "results/CO2Abundance_strategic_test168/Results.xlsx"
 }
 baseline_path = scenario_files["Baseline"]
 

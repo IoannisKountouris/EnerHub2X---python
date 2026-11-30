@@ -261,7 +261,47 @@ After a successful run, the model exports:
 - Dual values (shadow prices) for selected constraints
 - A full export of the inputs considered in the run
 
-Outputs are written to the results directory in Excel format.
+Each run writes everything to its own folder, `results/<run_name>/`:
+
+```
+results/
+  Baseline/                       # scenario name
+    Results.xlsx                  # detailed results + KPI sheets (below)
+    Inputs.xlsx                   # all sets and parameters used
+    CO2_wedge_check.csv, trace_co2liq_price.csv
+    plots/                        # with --plot, or plot_results.py
+  Baseline_inv_lp_test336/        # tags: strategic, inv, lp, cost/profit (non-default), test<N>
+```
+
+Use `--run_name` to choose the folder name. `Results.xlsx` also holds tidy KPI sheets used for plotting:
+
+| Sheet | Content |
+|---|---|
+| `Summary` | Run settings and totals: total cost, revenue, production and LCOX per target fuel, emissions, H₂ GHG intensity |
+| `LCOX` | Cost components (EUR over the horizon, and per unit of each target fuel): CAPEX+FOM of new capacity per tech, purchases per fuel, variable O&M per tech, start-ups/cycling, revenue |
+| `Emissions` | Emissions of purchased fuels. Grid electricity uses `grid_emission_factor`; other fuels use `emission_factor_<Fuel>` rows in the `Policy` sheet (e.g. `emission_factor_NatGas`) |
+| `ElectricitySourcing` | Electricity by source: on-site generators, grid renewable / non-renewable (split by `grid_re_share`) |
+
+Total emissions use the full grid factor; the H₂ GHG intensity uses only the non-renewable share (Eq. 24 basis).
+
+## Plotting
+
+`plot_results.py` makes paper-style figures from one or more run folders:
+
+```
+python model_run.py --plot                                        # plots for this run
+python plot_results.py results/Baseline                           # -> results/Baseline/plots/
+python plot_results.py results/A results/B --out results/compare  # side-by-side comparison
+python plot_results.py --all                                      # every run in results/
+```
+
+| Figure | Content (paper reference) |
+|---|---|
+| `lcox_<fuel>.png` | LCoX decomposition by component, one bar per run (Figs. 2, 4, 7) |
+| `electricity_sourcing.png` | Share of electricity by source, with H₂ GHG intensity (Fig. 8) |
+| `emissions.png` | Emissions by purchased fuel, total and per unit of product |
+| `capacity.png` | Existing vs new capacity per technology, investment runs (Tables 4–5) |
+| `duration_curves_<run>.png` | Product, H₂, wind, solar and battery output ordered by H₂ production (Fig. 3) |
 
 ## Infeasibility Handling
 

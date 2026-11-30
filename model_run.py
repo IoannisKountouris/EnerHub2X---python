@@ -18,6 +18,7 @@ from dataclasses import asdict
 from pathlib import Path
 from src.utils.check_co2_wedge import check_co2_wedge, CO2WedgeConfig
 from src.utils.trace_co2liq_price import trace_co2liq_price
+from plot_results import make_plots
 
 def parse_args():
     p = argparse.ArgumentParser()
@@ -31,6 +32,8 @@ def parse_args():
     p.add_argument('--el_prod_to_grid', type=float, help="restricts electricity exports to a percent of generation each hour")
     p.add_argument('--multiple_scenarios', action='store_true', help="Run all Excel scenarios in 'scenarios' folder")
     p.add_argument('--data_file', type=str, help="Path to single Excel scenario file")
+    p.add_argument('--run_name', type=str, help="name of the results folder (default: scenario + mode tags)")
+    p.add_argument('--plot', action='store_true', help="make the standard plots after the run (results/<run>/plots)")
     p.add_argument('--strategic', action='store_true', help="Run strategic Cournot loop for CO2")
     p.add_argument('--co2_market_price', type=float, help="CO2 market price when strategic config is on")
 
@@ -55,7 +58,13 @@ def parse_args():
 
     return p.parse_args()
 
-def run_model(cfg, max_iter=30, scenario_name=None):
+def run_model(cfg, max_iter=30, scenario_name=None, run_dir=None):
+    # All outputs of this run go to one folder: results/<run name>/
+    if run_dir is None:
+        run_dir = Path('results') / run_folder_name(cfg, scenario_name or 'run')
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    print(f'Results folder: {run_dir}')
     start_time = time.time()
     print("==========================")
     print("Model Run Started")
@@ -83,9 +92,9 @@ def run_model(cfg, max_iter=30, scenario_name=None):
         
         print("Exporting final results ...")
         export_inputs(final_strategic_model, cfg, 
-                      path=f"results/Inputs_{scenario_name}.xlsx"  if scenario_name else None)
+                      path=str(run_dir / "Inputs.xlsx"))
         export_results(final_strategic_model, cfg, 
-                       path=f"results/Results_{scenario_name}.xlsx" if scenario_name else None,
+                       path=str(run_dir / "Results.xlsx"),
                        dual_values=dual_values, 
                        additional_results=results_summary)
 
@@ -218,7 +227,7 @@ def run_model(cfg, max_iter=30, scenario_name=None):
             area_co2="Skive",
             area_el="DK1",              # change to "Skive" if you truly price electricity at Skive
             tech_compressor="CO2Compressor",
-            out_csv=f"results/CO2_wedge_check_{scenario_name}.csv",
+            out_csv=str(run_dir / "CO2_wedge_check.csv"),
         )
     )
 
@@ -226,7 +235,7 @@ def run_model(cfg, max_iter=30, scenario_name=None):
         model,
         area="Skive",
         area_el="DK1",
-        out_csv=f"results/trace_co2liq_price_{scenario_name}.csv",
+        out_csv=str(run_dir / "trace_co2liq_price.csv"),
     )
 
     # print("Hourly CO₂-balance breakdown for Skive and DK1:")
@@ -276,8 +285,8 @@ def run_model(cfg, max_iter=30, scenario_name=None):
     #             print(f"  area={a}, time={t}: dual = {π:,.4f}")
 
     # export_results_to_excel(model)
-    results_path = f"results/Results_{scenario_name}.xlsx" if scenario_name else None
-    inputs_path  = f"results/Inputs_{scenario_name}.xlsx"  if scenario_name else None
+    results_path = str(run_dir / "Results.xlsx")
+    inputs_path  = str(run_dir / "Inputs.xlsx")
     print("Exporting to Excel ... ")
     export_results(model, cfg, path=results_path)
     export_inputs(model, cfg, path=inputs_path)
@@ -292,6 +301,24 @@ def run_model(cfg, max_iter=30, scenario_name=None):
     print("==========================")
 
     return model
+
+def run_folder_name(cfg, scenario_name, run_name=None):
+    """results/<name>: the scenario plus tags for the run mode, or --run_name."""
+    if run_name:
+        return run_name
+    parts = [scenario_name]
+    if cfg.strategic:
+        parts.append('strategic')
+    if cfg.investment:
+        parts.append('inv')
+    if cfg.formulation != 'milp':
+        parts.append(cfg.formulation)
+    default_mode = 'cost' if cfg.investment else 'profit'
+    if cfg.objective_mode() != default_mode:
+        parts.append(cfg.objective_mode())
+    if cfg.test_mode:
+        parts.append(f'test{cfg.n_test}')
+    return '_'.join(parts)
 
 def config_from_args(args, data_file=None):
     """Build a ModelConfig; CLI values override the defaults only when given."""
@@ -334,7 +361,11 @@ def main():
         for file in files:
             print(f"\n=== Running scenario: {file.name} ===\n")
             cfg = config_from_args(args, data_file=str(file))
-            run_model(cfg, scenario_name = file.stem.removeprefix("Data_"))
+            name = file.stem.removeprefix("Data_")
+            run_dir = Path('results') / run_folder_name(cfg, name, args.run_name and f"{args.run_name}_{name}")
+            run_model(cfg, scenario_name=name, run_dir=run_dir)
+            if args.plot:
+                make_plots([run_dir])
 
     else:
         cfg = config_from_args(args)
@@ -342,7 +373,10 @@ def main():
         scenario_path = Path(cfg.data_file)
         scenario_name = scenario_path.stem.removeprefix("Data_")
 
-        run_model(cfg, scenario_name=scenario_name)
+        run_dir = Path('results') / run_folder_name(cfg, scenario_name, args.run_name)
+        run_model(cfg, scenario_name=scenario_name, run_dir=run_dir)
+        if args.plot:
+            make_plots([run_dir])
 
 if __name__ == '__main__':
     model = main()

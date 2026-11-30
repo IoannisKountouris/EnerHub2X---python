@@ -1,22 +1,19 @@
 # src/model_run.py — build, solve, re-solve for duals, export.
 # Run from the project root:  python -m src.model_run --help
 import argparse
-from pyomo.environ import SolverFactory, Suffix, value, Var, Binary, TransformationFactory, Constraint
-from pyomo.opt import TerminationCondition
-from src.config           import ModelConfig
-from src.model.builder    import build_model
-from src.utils.export_resultT import export_results
-from src.model.objective import debug_objective
-from pyomo.repn import generate_standard_repn
-from pyomo.core.base.constraint import Constraint
-import csv
 import time
-from datetime import datetime, timedelta
-from src.utils.max_contraint_violation import detect_max_constraint_violation
-import pandas as pd
-from src.utils.export_inputs import export_inputs
 from dataclasses import asdict
+from datetime import datetime, timedelta
 from pathlib import Path
+
+from pyomo.environ import SolverFactory, Suffix, value, Var, Binary, TransformationFactory
+from pyomo.opt import TerminationCondition
+
+from src.config import ModelConfig
+from src.model.builder import build_model
+from src.utils.export_results import export_results
+from src.utils.export_inputs import export_inputs
+from src.utils.max_constraint_violation import detect_max_constraint_violation
 from src.utils.check_co2_wedge import check_co2_wedge, CO2WedgeConfig
 from src.utils.trace_co2liq_price import trace_co2liq_price
 from src.utils.plot_results import make_plots
@@ -239,59 +236,11 @@ def run_model(cfg, max_iter=30, scenario_name=None, run_dir=None):
         out_csv=str(run_dir / "trace_co2liq_price.csv"),
     )
 
-    # print("Hourly CO₂-balance breakdown for Skive and DK1:")
-    # print(" Area | Time |   Buy   |  Inflow | Generation | Fueluse |  Sale  | Outflow |   LHS   |   RHS   | Imbalance | Dual ")
-    # print("-----------------------------------------------------------------------------------------------------------")
-    # for area in ['Skive','DK1']:
-    #     for t in model.T:
-    #         # 1) Buy/Sale
-    #         buy_term  = value(model.Buy[area,'CO2',t])  if (area,'CO2') in model.buyE  else 0.0
-    #         sale_term = value(model.Sale[area,'CO2',t]) if (area,'CO2') in model.saleE else 0.0
-
-    #         # 2) Inflow / Outflow
-    #         inflow  = sum(value(model.Flow[i, area, 'CO2', t])
-    #                       for (i,j,e) in model.flowset if j==area and e=='CO2')
-    #         outflow = sum(value(model.Flow[area, j, 'CO2', t])
-    #                       for (i,j,e) in model.flowset if i==area and e=='CO2')
-
-    #         # 3) Local gen / fuel use
-    #         techs = [g for (a,g) in model.location if a==area]
-    #         generation = sum(value(model.Generation[g,'CO2',t]) for g in techs if (g,'CO2') in model.f_out)
-    #         fueluse    = sum(value(model.Fueluse[g,'CO2',t])    for g in techs if (g,'CO2') in model.f_in)
-
-    #         # 4) Balance check
-    #         lhs       = buy_term + inflow + generation
-    #         rhs       = fueluse + sale_term + outflow
-    #         imbalance = lhs - rhs
-
-    #         # 5) Dual of the CO2-balance constraint
-    #         con   = model.Balance[area, 'CO2', t]
-    #         dualₚ = model.dual[con]
-
-    #         # Print nicely
-    #         print(f"{area:5} | {t:4} | {buy_term:7.2f} | {inflow:7.2f} | {generation:10.2f} |"
-    #               f" {fueluse:7.2f} | {sale_term:6.2f} | {outflow:7.2f} |"
-    #               f" {lhs:7.2f} | {rhs:7.2f} | {imbalance:9.2e} | {dualₚ:6.2f}")
-
-
-    # # 5) Print duals for your CO2 balance constraint
-    # #    (replace 'CO2_balance' and index set 'T' with whatever your builder uses)
-    # print("CO₂‐balance duals (only for fuel = 'CO2'):")
-    # for con in model.component_data_objects(Constraint, active=True):
-    #     # Filter only the 'Balance' constraint family
-    #     if con.parent_component().name == "Balance":
-    #         a, e, t = con.index()        # unpack the (area, energy, time) tuple
-    #         if e == "CO2":               # only for CO2
-    #             π = model.dual[con]      # shadow price
-    #             print(f"  area={a}, time={t}: dual = {π:,.4f}")
-
-    # export_results_to_excel(model)
     results_path = str(run_dir / "Results.xlsx")
     inputs_path  = str(run_dir / "Inputs.xlsx")
     print("Exporting to Excel ... ")
     export_results(model, cfg, path=results_path)
     export_inputs(model, cfg, path=inputs_path)
-    # debug_objective(model, cfg)
     
     elapsed = time.time() - start_time
     print("\n==========================")

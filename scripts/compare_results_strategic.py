@@ -3,13 +3,13 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 # === CONFIGURATION ===
-output_path = Path("Scenario_Analysis.xlsx")
+output_path = Path("results/Scenario_Analysis.xlsx")  # run from the project root
 scenario_files = {
-    "Baseline":       "results/Baseline/Results.xlsx",
-    "NoStorageCO2":   "results/NoStorageCO2/Results.xlsx",
-    "NoStorageALL":   "results/NoStorageALL/Results.xlsx",
-    "H2Sales":        "results/H2Sales/Results.xlsx",
-    "CO2Abundance":   "results/CO2Abundance/Results.xlsx"
+    "Baseline":       "results/Baseline_strategic_test168/Results.xlsx",
+    "NoStorageCO2":   "results/NoStorageCO2_strategic_test168/Results.xlsx",
+    "NoStorageALL":   "results/NoStorageALL_strategic_test168/Results.xlsx",
+    "H2Sales":        "results/H2Sales_strategic_test168/Results.xlsx",
+    "CO2Abundance":   "results/CO2Abundance_strategic_test168/Results.xlsx"
 }
 baseline_path = scenario_files["Baseline"]
 
@@ -53,7 +53,7 @@ for name, path in scenario_files.items():
         df = df[df["Area.Fuel"] == "DK1.Methanol"].copy()
         df["Week"] = df["Step"].str.extract(r'Target(\d+)').astype(int)
         df.set_index("Week", inplace=True)
-        methanol_data[name] = -df["Dual Value"]
+        methanol_data[name] = df["Dual Value"]
     except Exception as e:
         print(f"❌ MethanolMarginal: {name} failed - {e}")
 

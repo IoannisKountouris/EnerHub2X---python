@@ -104,15 +104,21 @@ Carbon pricing enters the optimisation directly through:
 
 ## Model Architecture
 
-The model follows a modular structure:
-
-- config.py: Global model configuration.
-- data/: Excel data loading, preprocessing, and sensitivity cases
-- model/: Sets, parameters, variables, constraints, and objective
-- utils/: Export tools, diagnostics, and infeasibility analysis
-- main.py: study set-up (settings + list of runs) — the entry point
-- src/model_run.py: run logic and command-line interface (`python -m src.model_run`)
-- src/utils/plot_results.py: figures (`python -m src.utils.plot_results`)
+```
+main.py                      study set-up: settings + list of runs (entry point)
+src/
+  config.py                  every model option (ModelConfig)
+  model_run.py               build → solve → dual re-solve → export; CLI: python -m src.model_run
+  data/                      Excel loading, preprocessing, sensitivity cases
+  model/                     sets, parameters, variables, constraints, objective, investment layer
+  strategic/                 strategic CO2 market loop
+  utils/                     exports, KPIs, plots (python -m src.utils.plot_results), diagnostics
+scenarios/                   operation workbooks (one per scenario)
+templates/                   Investment and Policy workbook templates
+results/                     one folder per run (+ Scenario_Analysis.xlsx from scripts/)
+scripts/                     cross-scenario comparison scripts (run from the project root)
+notebooks/                   analysis notebooks
+```
 
 ## Software Requirements
 

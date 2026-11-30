@@ -4,7 +4,7 @@ import os
 import pandas as pd
 import numpy as np
 from src.model.sensitivities import apply_sensitivity_overrides
-from src.utils.assign_hours_to_weeks import build_period_map, PERIOD_COUNTS
+from src.utils.delivery_periods import build_period_map, PERIOD_COUNTS
 
 
 INVEST_COLUMNS = {

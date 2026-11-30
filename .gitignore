@@ -35,6 +35,7 @@ results/*
 !results/Baseline/
 !results/Baseline/Results.xlsx
 !results/Baseline/Inputs.xlsx
+!results/Scenario_Analysis.xlsx
 
 # Keep folder visible even if files are removed
 !results/.gitkeep

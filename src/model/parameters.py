@@ -67,6 +67,10 @@ def define_params(model, data, tech_df, cfg=None):
     model.cvar = Param(model.G, initialize=cvar, within=NonNegativeReals)
     model.RampRate = Param(model.G, initialize=RampRate, within=NonNegativeReals)
     model.Minimum = Param(model.G, initialize=Minimum, within=NonNegativeReals)
+    # Optional Techdata column 'MustRun' (1 = output fixed at capacity x profile, e.g. a
+    # take-or-pay baseload PPA or a must-run unit); missing column = 0 for all techs
+    must_run = tech_df['MustRun'].astype(float).to_dict() if 'MustRun' in tech_df.columns else {}
+    model.MustRun = Param(model.G, initialize=must_run, default=0.0, within=NonNegativeReals)
     model.in_frac  = Param(model.G, model.F, initialize=in_frac, within=NonNegativeReals)
     model.out_frac = Param(model.G, model.F, initialize=out_frac, within=NonNegativeReals)
     model.demand = Param(model.DemandSet, initialize=demand, within=NonNegativeReals)

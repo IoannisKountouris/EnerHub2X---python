@@ -39,7 +39,7 @@ To model another hub, copy this workbook and change its sheets:
 | `TechsIncluded`, `AllTechs` | Technologies in the hub |
 | `Location`, `Flowset` | Areas, which technology sits where, and carrier flows between areas |
 | `Carriermix` | Inputs and outputs of each technology per unit of output |
-| `Techdata` | Capacity, minimum load, ramp rate, storage volume, variable O&M, start-up cost |
+| `Techdata` | Capacity, minimum load, ramp rate, storage volume, variable O&M, start-up cost; optional `MustRun` (1 = output fixed at capacity × profile every hour) |
 | `Profile` | Hourly availability (e.g. wind and solar capacity factors) |
 | `Price`, `ElSpot` | Hourly buy and sell prices of external markets |
 | `InterconnectorCapacity` | Hourly import/export limits |
@@ -47,6 +47,30 @@ To model another hub, copy this workbook and change its sheets:
 | `Policy` (optional) | RFNBO rules and emission factors (template in `templates/`) |
 
 Investment data (costs, lifetimes, capacity limits) lives in a separate workbook (see below).
+
+### Power purchase agreements (PPAs) as technologies
+
+A PPA is modelled as a technology that turns a free carrier into electricity, priced through `VariableOmcost`.
+Example: `scenarios/Data_Baseline_PPA.xlsx` (Skive + a 5 MW baseload PPA at 81 €/MWh):
+
+| Sheet | Entry |
+|---|---|
+| `TechsIncluded`, `AllTechs`, `Location` | `PPA_Baseload` at the hub area |
+| `Carriermix` | Input `Import.PPA` = 1 (a new free carrier), output `Export.Electricity` = 1 |
+| `Flowset` | `DK1 → Skive` for `PPA` (the free carrier enters like `Wind` and `Solar`) |
+| `Techdata` | `Capacity` = contract MW, `VariableOmcost` = PPA price (€/MWh) |
+| `Profile` | 1 every hour (baseload) or a wind/solar profile (pay-as-produced) |
+
+- **Take-or-pay / financial PPA** (always receive and pay for the contract volume): set `MustRun` = 1. Each hour the
+  model decides whether to use the energy in the hub or sell it back at the day-ahead price.
+- **Flexible PPA** (pay only for what is taken, as assumed in the paper): leave `MustRun` empty.
+- **Optimal contract size**: make the PPA technology investable in the investment workbook.
+- PPA electricity counts as on-site renewable electricity (zero emissions in the RFNBO GHG rule). Leave the PPA
+  technology out of `TechsIncluded` for islanded runs (`rfnbo_gamma` = 0 only limits grid purchases).
+
+Network tariffs can be modelled the same way: buy a separate grid-electricity carrier at the grid area and convert
+it to `Electricity` at the hub with a `GridConnection` technology whose `VariableOmcost` is the tariff (€/MWh); a
+capacity charge (€/MW·year) is its `CapexCapacity` with `Lifetime` = 1 and `WACC` = 0 in the investment workbook.
 
 ## Workflow
 
@@ -258,6 +282,7 @@ python -m src.utils.plot_results --all                                      # ev
 | `emissions.png` | Emissions by purchased fuel, total and per unit of product |
 | `capacity.png` | Existing vs new capacity per technology, investment runs (Tables 4–5) |
 | `duration_curves_<run>.png` | Product, H₂, wind, solar and battery output ordered by H₂ production (Fig. 3) |
+| `cashflows_<run>.png` | Revenues by origin (sales allocated hourly to the producing technologies) and costs by item |
 
 ## Infeasibility Handling
 

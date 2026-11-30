@@ -202,7 +202,10 @@ def availability_rule(m, g, t):
     # skip storage, skip zero‐cap techs
     if g in m.G_s or not has_capacity(m, g):
         return Constraint.Skip
-    # total fuel‐use (pre‐efficiency) cannot exceed capacity×profile
+    # total fuel‐use (pre‐efficiency) cannot exceed capacity×profile;
+    # must-run techs (Techdata 'MustRun' = 1) run exactly at capacity×profile
+    if m.MustRun[g] > 0:
+        return m.Fuelusetotal[g, t] == fueluse_cap(m, g) * m.Profile[g, t]
     return m.Fuelusetotal[g, t] <= fueluse_cap(m, g) * m.Profile[g, t]
 
 # 8) Ramp-up: (Generation[t] – Generation[t-1])/Fe ≤ LHS
